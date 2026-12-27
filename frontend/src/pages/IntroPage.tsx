@@ -353,14 +353,14 @@ export function IntroPage() {
             </div>
 
             {/* Center Main Mascot Card — PEMINDAI VOA */}
-            <div className="gsap-hero-card gsap-float-center relative mx-auto w-full max-w-[440px] overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-br from-[#FFFFFF] via-[#F2F6FF] to-[#DCE8FF] text-[#0B1236] shadow-[0_30px_70px_rgba(4,10,58,0.5)] md:col-span-6 md:max-w-none">
-              <div className="grid grid-cols-12 items-center">
-                <div className="col-span-7 p-5 sm:p-6">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#E3EBFF] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-[#2441F0]">
+            <div className="gsap-hero-card gsap-float-center relative mx-auto w-full max-w-[460px] overflow-hidden rounded-2xl border border-white/95 bg-white text-[#0B1236] shadow-[0_30px_70px_rgba(4,10,58,0.5)] md:col-span-6 md:max-w-none">
+              <div className="grid grid-cols-12 items-center gap-2 p-2.5 sm:p-3">
+                <div className="col-span-6 p-2.5 sm:col-span-6 sm:p-3.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#E6EEFF] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-[#2441F0]">
                     <Sparkles className="h-3 w-3" />
                     PEMINDAI VOA
                   </span>
-                  <h2 className="mt-3 text-lg font-extrabold leading-snug tracking-tight text-[#0B1236] sm:text-[21px]">
+                  <h2 className="mt-3 text-[17px] font-extrabold leading-snug tracking-tight text-[#0B1236] sm:text-[21px]">
                     Bon rapi dalam
                     <br />
                     hitungan detik.
@@ -376,12 +376,14 @@ export function IntroPage() {
                     </span>
                   </div>
                 </div>
-                <div className="col-span-5 self-end overflow-hidden">
-                  <img
-                    src="/assets/voa-waving-crop.jpg"
-                    alt="VOA 3D Cream Mascot"
-                    className="invoa-mascot-fade h-44 w-full object-cover object-top sm:h-52"
-                  />
+                <div className="col-span-6">
+                  <div className="overflow-hidden rounded-xl bg-gradient-to-br from-[#2B46F5] to-[#1329B8] shadow-[0_10px_26px_rgba(24,52,196,0.22)] ring-1 ring-[#DCE6FF]">
+                    <img
+                      src="/assets/voa-waving-crop.jpg"
+                      alt="VOA 3D Cream Mascot"
+                      className="block h-[180px] w-full object-cover object-center sm:h-[205px]"
+                    />
+                  </div>
                 </div>
               </div>
             </div>

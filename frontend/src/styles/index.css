@@ -158,11 +158,6 @@
     linear-gradient(180deg, #040933 0%, #091368 46%, #1432d1 100%);
 }
 
-.invoa-mascot-fade {
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 20%, black 34%, black 100%);
-  mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 20%, black 34%, black 100%);
-}
-
 /* Smooth GPU-friendly FAQ accordion using CSS Grid rows */
 .faq-collapse {
   display: grid;
