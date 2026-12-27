@@ -197,70 +197,49 @@ export function IntroPage() {
           },
         });
 
-        // 4. Feature section stagger reveal
-        gsap.from(".gsap-feature-head", {
-          autoAlpha: 0,
-          y: 26,
-          duration: 0.65,
-          ease: "power3.out",
-          scrollTrigger: {
-            trigger: "#fitur",
-            start: "top 84%",
-            once: true,
-          },
-        });
-        gsap.from(".gsap-feature-card", {
-          autoAlpha: 0,
-          y: 34,
-          scale: 0.96,
-          duration: 0.6,
-          stagger: 0.06,
-          ease: "power3.out",
-          scrollTrigger: {
-            trigger: ".gsap-feature-grid",
-            start: "top 84%",
-            once: true,
-          },
-        });
+        // 4. Scroll reveals using safe fromTo + immediateRefresh: false so
+        // elements NEVER get stuck hidden on fast scrolls or hash-anchor jumps.
+        const revealSection = (selector: string, trigger: string, stagger = 0) => {
+          const targets = gsap.utils.toArray<HTMLElement>(selector);
+          if (!targets.length) return;
+          const triggerEl = document.querySelector(trigger);
+          if (!triggerEl) return;
 
-        // 5. Three-step workflow cards & disclaimer banner
-        gsap.from(".gsap-step-card", {
-          autoAlpha: 0,
-          y: 28,
-          duration: 0.6,
-          stagger: 0.1,
-          ease: "power3.out",
-          scrollTrigger: {
-            trigger: "#cara-kerja",
-            start: "top 82%",
-            once: true,
-          },
-        });
-        gsap.from(".gsap-callout", {
-          autoAlpha: 0,
-          y: 16,
-          duration: 0.5,
-          ease: "power2.out",
-          scrollTrigger: {
-            trigger: ".gsap-callout",
-            start: "top 90%",
-            once: true,
-          },
-        });
+          // If the user loaded at or scrolled past this section already, show instantly
+          const rect = triggerEl.getBoundingClientRect();
+          if (rect.top < window.innerHeight * 0.95) {
+            gsap.set(targets, { autoAlpha: 1, y: 0, scale: 1 });
+            return;
+          }
 
-        // 6. FAQ staggered reveal
-        gsap.from(".gsap-faq-item", {
-          autoAlpha: 0,
-          y: 20,
-          duration: 0.5,
-          stagger: 0.08,
-          ease: "power2.out",
-          scrollTrigger: {
-            trigger: "#faq",
-            start: "top 85%",
-            once: true,
-          },
-        });
+          gsap.fromTo(
+            targets,
+            { autoAlpha: 0, y: 26, scale: 0.97 },
+            {
+              autoAlpha: 1,
+              y: 0,
+              scale: 1,
+              duration: 0.6,
+              stagger,
+              ease: "power3.out",
+              clearProps: "transform",
+              scrollTrigger: {
+                trigger: triggerEl,
+                start: "top 95%",
+                once: true,
+              },
+            },
+          );
+        };
+
+        revealSection(".gsap-feature-head", "#fitur");
+        revealSection(".gsap-feature-card", ".gsap-feature-grid", 0.055);
+        revealSection(".gsap-step-card", "#cara-kerja", 0.09);
+        revealSection(".gsap-faq-item", "#faq", 0.07);
+
+        // Recalculate trigger offsets after layout/images settle
+        requestAnimationFrame(() => ScrollTrigger.refresh());
+        window.setTimeout(() => ScrollTrigger.refresh(), 350);
       });
     }, rootRef);
 
@@ -539,10 +518,6 @@ export function IntroPage() {
             </div>
           ))}
         </div>
-
-        <div className="gsap-callout mt-4 rounded-xl border border-[#F3DC89] bg-[#FFF8DB] px-5 py-3 text-xs font-semibold text-[#7A5900] sm:text-[13px]">
-          Pembayaran terjadi di luar INVOA. INVOA hanya mencatat kas dan menyediakan dokumen PDF.
-        </div>
       </section>
 
       {/* FAQ Section */}
@@ -557,28 +532,43 @@ export function IntroPage() {
             return (
               <div
                 key={item.q}
-                className="gsap-faq-item overflow-hidden rounded-xl border border-[#E6EAF5] bg-white shadow-[0_2px_10px_rgba(15,23,66,0.025)]"
+                className={`gsap-faq-item overflow-hidden rounded-xl border bg-white transition-all duration-300 ${
+                  isOpen
+                    ? "border-[#BFCBFF] shadow-[0_10px_28px_rgba(43,70,245,0.1)]"
+                    : "border-[#E6EAF5] shadow-[0_2px_10px_rgba(15,23,66,0.025)] hover:border-[#D4DDF6]"
+                }`}
               >
                 <button
                   type="button"
+                  aria-expanded={isOpen}
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="flex min-h-[50px] w-full items-center justify-between gap-4 px-5 py-3 text-left text-xs font-bold text-[#0B1236] transition hover:bg-[#F8FAFF] sm:text-[13px]"
+                  className="flex min-h-[54px] w-full items-center justify-between gap-4 px-5 py-3.5 text-left text-xs font-bold text-[#0B1236] transition-colors hover:bg-[#F8FAFF] sm:text-[13px]"
                 >
-                  <span className="flex items-center gap-2.5">
-                    <span className="text-[#2B46F5]">{isOpen ? "–" : "+"}</span>
+                  <span className="flex items-center gap-3">
+                    <span
+                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-extrabold transition-all duration-300 ${
+                        isOpen
+                          ? "rotate-180 bg-[#2B46F5] text-white"
+                          : "bg-[#EEF2FF] text-[#2B46F5]"
+                      }`}
+                    >
+                      {isOpen ? "–" : "+"}
+                    </span>
                     <span>{item.q}</span>
                   </span>
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-[#6A7596] transition-transform ${
-                      isOpen ? "rotate-180" : ""
+                    className={`h-4 w-4 shrink-0 text-[#6A7596] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isOpen ? "rotate-180 text-[#2B46F5]" : ""
                     }`}
                   />
                 </button>
-                {isOpen && (
-                  <div className="border-t border-[#EEF1FA] px-5 py-3.5 text-xs leading-relaxed text-[#5F6B8F]">
-                    {item.a}
+                <div className="faq-collapse" data-open={isOpen ? "true" : "false"}>
+                  <div className="faq-collapse-inner">
+                    <div className="border-t border-[#EEF1FA] px-5 pb-4 pl-[52px] pt-3 text-xs leading-relaxed text-[#5F6B8F]">
+                      {item.a}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             );
           })}
