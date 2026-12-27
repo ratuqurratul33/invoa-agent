@@ -1,0 +1,209 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --invoa-bg: #f4f6fc;
+    --invoa-surface: #ffffff;
+    --invoa-surface-alt: #eef2ff;
+    --invoa-border: #dbe2f3;
+    --invoa-text: #0b1236;
+    --invoa-muted: #556184;
+    --invoa-cobalt: #2b46f5;
+    --invoa-indigo: #030e50;
+    --invoa-sky: #60b5ff;
+    --invoa-gold: #f3c43a;
+    --invoa-cream: #fff6e8;
+    color-scheme: light;
+  }
+
+  html.dark {
+    --invoa-bg: #080d26;
+    --invoa-surface: #0f1638;
+    --invoa-surface-alt: #161f4d;
+    --invoa-border: rgba(96, 181, 255, 0.16);
+    --invoa-text: #f3f6ff;
+    --invoa-muted: #9aa7d4;
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    background-color: var(--invoa-bg);
+    color: var(--invoa-text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.invoa-card {
+  background-color: var(--invoa-surface);
+  border: 1px solid var(--invoa-border);
+  border-radius: 1rem;
+}
+
+.invoa-card-alt {
+  background-color: var(--invoa-surface-alt);
+  border: 1px solid var(--invoa-border);
+  border-radius: 0.875rem;
+}
+
+.invoa-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--invoa-border);
+  background-color: var(--invoa-surface-alt);
+  color: var(--invoa-text);
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.invoa-input:focus {
+  border-color: #2b46f5;
+  box-shadow: 0 0 0 3px rgba(43, 70, 245, 0.2);
+}
+
+.invoa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: all 150ms ease;
+  cursor: pointer;
+}
+
+.invoa-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.invoa-btn-primary {
+  background: linear-gradient(135deg, #2b46f5 0%, #435cff 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(43, 70, 245, 0.28);
+}
+
+.invoa-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.invoa-btn-secondary {
+  background-color: var(--invoa-surface-alt);
+  color: var(--invoa-text);
+  border: 1px solid var(--invoa-border);
+}
+
+.invoa-btn-secondary:hover:not(:disabled) {
+  border-color: rgba(96, 181, 255, 0.5);
+}
+
+.invoa-btn-ghost {
+  background: transparent;
+  color: var(--invoa-muted);
+}
+
+.invoa-btn-ghost:hover:not(:disabled) {
+  color: var(--invoa-text);
+  background-color: var(--invoa-surface-alt);
+}
+
+.invoa-hero-bg {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(43, 70, 245, 0.42), transparent 46%),
+    radial-gradient(circle at 82% 18%, rgba(96, 181, 255, 0.22), transparent 42%),
+    radial-gradient(circle at 52% 85%, rgba(243, 196, 58, 0.1), transparent 45%),
+    #080d26;
+}
+
+/* Harmonize PR #17 ApprovalPanel with INVOA dark & light theme without editing Rizkia's TSX */
+.hitl-scope .hitl-panel {
+  background-color: var(--invoa-surface);
+  color: var(--invoa-text);
+  border-color: var(--invoa-border);
+  border-radius: 1rem;
+}
+
+.hitl-scope .hitl-impact-grid > div,
+.hitl-scope .hitl-candidate-btn {
+  background-color: var(--invoa-surface-alt);
+  border-color: var(--invoa-border);
+  color: var(--invoa-text);
+}
+
+.hitl-scope .hitl-impact-grid small,
+.hitl-scope .hitl-steps small,
+.hitl-scope .hitl-version {
+  color: var(--invoa-muted);
+}
+
+.hitl-scope .hitl-edit-form input {
+  background-color: var(--invoa-surface-alt);
+  border-color: var(--invoa-border);
+  color: var(--invoa-text);
+  min-height: 44px;
+}
+
+.hitl-scope .hitl-btn.primary {
+  background: linear-gradient(135deg, #2b46f5 0%, #435cff 100%);
+  color: #ffffff;
+}
+
+.hitl-scope .hitl-btn.secondary {
+  background-color: var(--invoa-surface-alt);
+  color: var(--invoa-text);
+  border-color: var(--invoa-border);
+}
+
+.hitl-scope .hitl-btn.ghost {
+  background-color: transparent;
+  color: var(--invoa-muted);
+  border-color: var(--invoa-border);
+}
+
+html.dark .hitl-scope .hitl-note {
+  background: rgba(243, 196, 58, 0.12);
+  border-color: rgba(243, 196, 58, 0.35);
+  color: #fde68a;
+}
+
+html.dark .hitl-scope .hitl-badge.info { background: rgba(96, 181, 255, 0.18); color: #93c5fd; }
+html.dark .hitl-scope .hitl-badge.ok { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+html.dark .hitl-scope .hitl-badge.warn { background: rgba(243, 196, 58, 0.18); color: #fcd34d; }
+html.dark .hitl-scope .hitl-badge.danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+html.dark .hitl-scope .hitl-badge.neutral { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+html.dark .hitl-scope .hitl-impact-grid small.pos { color: #86efac; }
+html.dark .hitl-scope .hitl-impact-grid small.neg { color: #fca5a5; }
+
+.hitl-scope .hitl-spinner {
+  border-color: rgba(96, 181, 255, 0.28);
+  border-top-color: #2b46f5;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
