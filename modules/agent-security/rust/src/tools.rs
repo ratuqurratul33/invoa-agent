@@ -87,6 +87,38 @@ fn validate_object(obj: &Map<String, Value>, schema: &Value) -> Result<(), ApiEr
     Ok(())
 }
 
+fn is_valid_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let digits_ok = [0, 1, 2, 3, 5, 6, 8, 9].iter().all(|&i| b[i].is_ascii_digit());
+    if !digits_ok {
+        return false;
+    }
+    let Ok(year) = s[0..4].parse::<u32>() else {
+        return false;
+    };
+    let Ok(month) = s[5..7].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = s[8..10].parse::<u32>() else {
+        return false;
+    };
+    if !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    day <= max_day
+}
+
 fn validate_value(key: &str, value: &Value, schema: &Value) -> Result<(), ApiError> {
     if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
         && !allowed.iter().any(|x| x == value)
@@ -117,6 +149,24 @@ fn validate_value(key: &str, value: &Value, schema: &Value) -> Result<(), ApiErr
                     ErrorCode::InvalidInput,
                     format!("'{key}' melebihi batas panjang."),
                 ));
+            }
+            if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
+                match pattern {
+                    r"^\d{4}-\d{2}-\d{2}$" => {
+                        if !is_valid_iso_date(s) {
+                            return Err(ApiError::new(
+                                ErrorCode::InvalidInput,
+                                format!("'{key}' harus berformat tanggal YYYY-MM-DD yang valid."),
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(ApiError::new(
+                            ErrorCode::InternalError,
+                            format!("Pola validasi untuk '{key}' belum didukung."),
+                        ));
+                    }
+                }
             }
         }
         Some("boolean") => {
@@ -283,5 +333,47 @@ mod tests {
                 })
             )
             .is_err());
+
+        // Validate ISO date pattern and real calendar dates
+        assert!(reg
+            .validate_call(
+                "prepare_purchase_draft",
+                &json!({
+                    "ingredient_id": "ing_gula",
+                    "quantity": 10,
+                    "unit": "kg",
+                    "total_price_rp": 175000,
+                    "transaction_date": "2026-12-26"
+                })
+            )
+            .is_ok());
+
+        for bad_date in ["26-12-2026", "2026-02-30", "2026-13-01", "2026-12-26T00:00:00Z"] {
+            assert!(
+                reg.validate_call(
+                    "prepare_purchase_draft",
+                    &json!({
+                        "ingredient_id": "ing_gula",
+                        "quantity": 10,
+                        "unit": "kg",
+                        "total_price_rp": 175000,
+                        "transaction_date": bad_date
+                    })
+                )
+                .is_err(),
+                "expected bad date {bad_date} to fail"
+            );
+        }
+
+        assert!(reg
+            .validate_call(
+                "prepare_invoice_draft",
+                &json!({
+                    "customer_id": "partner_cust_sari",
+                    "due_date": "2026-12-31",
+                    "items": [{ "menu_id": "menu_mochi_original", "qty": 2 }]
+                })
+            )
+            .is_ok());
     }
 }

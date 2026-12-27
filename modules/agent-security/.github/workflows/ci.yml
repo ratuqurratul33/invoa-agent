@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: rust
+        working-directory: modules/agent-security/rust
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -22,7 +22,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rust
+          workspaces: modules/agent-security/rust
       - name: Lint with Clippy
         run: cargo clippy --all-targets -- -D warnings
       - name: Run Rust unit tests
@@ -36,10 +36,10 @@ jobs:
         with:
           node-version: "24"
       - name: Install web dependencies
-        working-directory: web
+        working-directory: modules/agent-security/web
         run: npm install --no-audit --no-fund
       - name: TypeScript strict typecheck
-        working-directory: web
+        working-directory: modules/agent-security/web
         run: npx tsc --noEmit
       - name: Run module and CSV tests
-        run: node --test tests/module.test.mjs tests/csv.test.mjs
+        run: node --test modules/agent-security/tests/module.test.mjs modules/agent-security/tests/csv.test.mjs

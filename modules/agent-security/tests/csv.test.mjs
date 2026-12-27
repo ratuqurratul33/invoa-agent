@@ -64,3 +64,23 @@ test("buildCsvPreview uses AI mapper when available and falls back safely on fai
   assert.equal(withFallback.mappingSource, "local_fallback");
   assert.equal(withFallback.summary.valid, 1);
 });
+
+test("buildCsvPreview enforces BR-02 bounds and supports multi-item invoices", async () => {
+  const material = await buildCsvPreview(
+    "Bahan;Satuan;Stok;Harga dasar\nGula;g;0;15\nGaram;g;-5;10",
+    "material",
+  );
+  assert.deepEqual(material.summary, { valid: 1, duplicate: 0, error: 1 });
+
+  const recipe = await buildCsvPreview(
+    "Menu;Porsi;Bahan;Jumlah;Satuan\nMochi;0;Gula;100;g\nMochi;10;Gula;0;g\nMochi;1,5;Gula;100;g\nMochi;10;Gula;100,5;g",
+    "recipe",
+  );
+  assert.deepEqual(recipe.summary, { valid: 1, duplicate: 0, error: 3 });
+
+  const multiItemInvoice = await buildCsvPreview(
+    "Nomor;Pelanggan;Item;Jumlah;Total;Status\nINV-09;Bu Sari;Mochi Original;2;40000;Lunas\nINV-09;Bu Sari;Mochi Coklat;1;22000;Lunas\nINV-09;Bu Sari;Mochi Original;2;40000;Lunas",
+    "invoice",
+  );
+  assert.deepEqual(multiItemInvoice.summary, { valid: 2, duplicate: 1, error: 0 });
+});

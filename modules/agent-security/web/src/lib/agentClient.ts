@@ -1,4 +1,4 @@
-import type { ApiErrorEnvelope, DraftPlan } from "../types";
+import type { AgentDraftResponse, ApiErrorEnvelope, DraftPlan } from "../types";
 
 export interface AgentClientConfig {
   baseUrl: string;
@@ -83,7 +83,7 @@ export function createAgentClient(config: AgentClientConfig) {
 
   return {
     createDraft(prompt: string) {
-      return request<DraftPlan>("/api/agent/drafts", {
+      return request<AgentDraftResponse>("/api/agent/drafts", {
         method: "POST",
         body: JSON.stringify({ prompt }),
       });

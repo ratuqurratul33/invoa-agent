@@ -69,6 +69,11 @@ export interface DraftPlan {
   payload: Record<string, unknown>;
 }
 
+export type AgentDraftResponse =
+  | { kind: "draft"; draft: DraftPlan }
+  | { kind: "clarify"; question: string; candidates: ClarificationCandidate[] }
+  | { kind: "answer"; answer: string; steps?: ToolStep[]; sources?: string[] };
+
 export type PanelState =
   | { kind: "idle" }
   | { kind: "loading"; label: string }

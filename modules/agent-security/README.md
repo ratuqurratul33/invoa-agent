@@ -24,10 +24,11 @@ cargo clippy --all-targets -- -D warnings
 
 # TypeScript / Node tests
 cd ../web
-node --test ../tests/module.test.mjs
+npx tsc --noEmit
+node --test ../tests/module.test.mjs ../tests/csv.test.mjs
 ```
 
-## Catatan Ketidaksesuaian Dokumen Tim
-- `KANBAN-INVOA.md` (terbaru, 24 Des 2026) memakai studi kasus **Mochi Hipud** dengan **8 menu** (termasuk **Mitra**).
-- Issue #7 pada `ratuqurratul33/readme_INVOA` masih menyebut *Kedai Kopi Senja* / 7 menu.
-- Modul ini mengikuti **versi terbaru (`KANBAN-INVOA.md` — Mochi Hipud / 8 menu)** dan tetap kompatibel secara struktur dengan Issue #7.
+## Konvensi & Catatan Integrasi
+- **Invoice CSV multi-item:** Kunci duplikat memakai `invoice:<Nomor>:<Item>` sehingga satu nomor invoice dengan beberapa item berbeda tidak ditandai duplikat, sedangkan baris `(Nomor, Item)` yang sama tetap terdeteksi duplikat.
+- **Autentikasi & versi crate:** `rust/src/auth.rs` memakai Clerk RS256 JWT; mohon konfirmasi bersama `@ratuqurratul33` bila backend utama memakai JWT custom. Sebelum dipindah ke `backend/`, selaraskan juga `edition = "2021"` dan `axum = "0.7"` mengikuti `backend/Cargo.toml` pada `main`.
+- **Dokumen spesifikasi:** `product-specs/KANBAN-INVOA.md` (terbaru) memakai studi kasus **Mochi Hipud** dengan **8 menu** (termasuk **Mitra**). Issue #7 masih menyebut *Kedai Kopi Senja* / 7 menu; modul ini mengikuti versi **Mochi Hipud**.

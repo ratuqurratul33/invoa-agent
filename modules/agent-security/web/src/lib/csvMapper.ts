@@ -92,6 +92,11 @@ export function parseRupiahCell(raw: string): number {
     : NaN;
 }
 
+export function parseQuantityCell(raw: string): number {
+  const clean = raw.trim().replace(",", ".");
+  return /^(?:\d+(?:\.\d{1,3})?)$/.test(clean) ? Number(clean) : NaN;
+}
+
 export async function buildCsvPreview(
   text: string,
   dataset: CsvDataset,
@@ -167,13 +172,33 @@ export async function buildCsvPreview(
         }
       }
     }
+    // BR-02: Porsi > 0 (integer), Jumlah > 0, Stok >= 0 (stok awal boleh 0).
+    if ("Porsi" in values && values.Porsi) {
+      const portions = parseQuantityCell(values.Porsi);
+      if (!Number.isInteger(portions) || portions <= 0) {
+        issues.push('Nilai "Porsi" harus bilangan bulat lebih dari 0.');
+      }
+    }
+    if ("Jumlah" in values && values.Jumlah) {
+      const qty = parseQuantityCell(values.Jumlah);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        issues.push('Nilai "Jumlah" harus angka lebih dari 0.');
+      }
+    }
+    if ("Stok" in values && values.Stok) {
+      const stock = parseQuantityCell(values.Stok);
+      if (!Number.isFinite(stock) || stock < 0) {
+        issues.push('Nilai "Stok" harus angka 0 atau lebih.');
+      }
+    }
+    // Invoice multi-baris (multi-item) dibedakan berdasarkan kombinasi Nomor + Item.
     const key =
       dataset === "customer"
         ? `customer:${norm(values.Pelanggan)}`
         : dataset === "material"
           ? `material:${norm(values.Bahan)}`
           : dataset === "invoice"
-            ? `invoice:${norm(values.Nomor)}`
+            ? `invoice:${norm(values.Nomor)}:${norm(values.Item)}`
             : dataset === "recipe"
               ? `recipe:${norm(values.Menu)}:${norm(values.Bahan)}`
               : `expense:${norm(values.Biaya)}:${norm(values.Tanggal)}:${norm(values.Total)}`;

@@ -19,7 +19,7 @@ File `.github/workflows/ci.yml` sudah disediakan sebagai template untuk repo kod
 
 ## 3. Pengujian Keamanan Lanjutan (Strix & Ancalagon)
 - **Ancalagon (`Project Security Raksa/ancalagon`, Go 1.24+):** Cocok dipakai secara lokal untuk validasi regresi keamanan HTTP/L7 dan mengeluarkan laporan `SARIF 2.1.0` setelah API Rust milik Ratu dan preview URL aktif di loopback/sandbox.
-- **Strix (`D:\Rizkia\Project Software\strix`):** Cocok dijalankan sebelum kandidat rilis 29–30 Desember untuk pengetesan keamanan web/API (OWASP Top 10, auth bypass, IDOR lintas profil) terhadap instance staging sintetis — bukan data nyata.
+- **Strix (security testing agent):** Cocok dijalankan sebelum kandidat rilis 29–30 Desember untuk pengetesan keamanan web/API (OWASP Top 10, auth bypass, IDOR lintas profil) terhadap instance staging sintetis — bukan data nyata.
 - **Catatan praktis:** Sebelum API final Ratu selesai, unit test Rust + Node di repo ini sudah menutupi kontrol sesi, origin, pending token, cross-profile (`BR-01`), BiDi spoofing, PII, tool schema injection, idempotency, dan rate limit.
 
 ## 4. Kontainer & Deployment
