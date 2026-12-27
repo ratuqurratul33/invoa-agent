@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   ArrowRight,
   Boxes,
   Calculator,
@@ -159,12 +160,22 @@ export function IntroPage() {
             </a>
           </nav>
 
-          <Link
-            to="/login"
-            className="text-xs font-bold text-white/95 transition hover:text-white hover:underline"
-          >
-            Masuk
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              to="/login"
+              className="text-xs font-bold text-white/90 transition hover:text-white"
+            >
+              Masuk
+            </Link>
+            <button
+              type="button"
+              onClick={() => goDemo("/app/dashboard")}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#2B46F5] px-4 text-xs font-bold text-white shadow-[0_8px_22px_rgba(43,70,245,0.45)] ring-1 ring-white/15 transition hover:brightness-110"
+            >
+              <span>Coba Demo</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </header>
 
         {/* Hero Copy */}
@@ -186,16 +197,15 @@ export function IntroPage() {
           </p>
 
           <div className="mt-7 flex justify-center">
-            <button
-              type="button"
-              onClick={() => goDemo("/app/dashboard")}
+            <Link
+              to="/login"
               className="group inline-flex min-h-[48px] items-center gap-3 rounded-full bg-gradient-to-r from-[#2D4BF7] to-[#4A68FF] py-1.5 pl-6 pr-1.5 text-sm font-bold text-white shadow-[0_12px_32px_rgba(33,58,240,0.48)] ring-1 ring-white/25 transition hover:brightness-110 active:scale-[0.98]"
             >
-              <span>Coba Akun Demo</span>
+              <span>Masuk Sekarang</span>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#1E35D8] transition group-hover:translate-x-0.5">
                 <ArrowRight className="h-4 w-4" />
               </span>
-            </button>
+            </Link>
           </div>
         </div>
 
@@ -245,7 +255,9 @@ export function IntroPage() {
                     hitungan detik.
                   </h2>
                   <div className="mt-4 flex items-center gap-2.5">
-                    <span className="text-lg font-extrabold tabular-nums text-[#0B1236]">94%</span>
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#1F39E8] bg-white text-xs font-extrabold tabular-nums text-[#0B1236] shadow-sm">
+                      94%
+                    </span>
                     <span className="text-[11px] leading-tight text-[#5F6B8F]">
                       Kecocokan
                       <br />
@@ -257,7 +269,7 @@ export function IntroPage() {
                   <img
                     src="/assets/voa-waving-crop.jpg"
                     alt="VOA 3D Cream Mascot"
-                    className="h-44 w-full object-cover object-top sm:h-52"
+                    className="invoa-mascot-fade h-44 w-full object-cover object-top sm:h-52"
                   />
                 </div>
               </div>
@@ -266,11 +278,11 @@ export function IntroPage() {
             {/* Right Tilted Cobalt Glass Card */}
             <div className="mx-auto w-full max-w-[260px] rounded-2xl border border-white/25 bg-gradient-to-br from-[#1C36BA]/90 via-[#15288C]/90 to-[#0C1966]/95 p-4 text-white shadow-[0_24px_60px_rgba(4,10,58,0.46)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 md:col-span-3 md:max-w-none md:rotate-[5deg]">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/95">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F3C43A]" />
+                <AlertTriangle className="h-3 w-3 text-[#F3C43A]" />
                 Perlu perhatian
               </span>
               <p className="mt-4 text-[11px] font-medium text-white/75">Harga gula pasir</p>
-              <p className="mt-0.5 text-[28px] font-extrabold tracking-tight tabular-nums leading-none">
+              <p className="mt-0.5 text-[28px] font-extrabold tracking-tight tabular-nums leading-none text-[#F3C43A]">
                 +16,7%
               </p>
               <p className="mt-2 text-[11px] text-white/75">Dasar HPP tetap aman.</p>
@@ -286,14 +298,24 @@ export function IntroPage() {
           </div>
         </div>
 
-        {/* Smooth White Arch Cutout at Bottom of Hero */}
-        <div className="relative -mb-px h-10 w-full overflow-hidden sm:h-14">
+        {/* Smooth Center-Peak White Curve Cutout Matching Reference */}
+        <div className="relative -mb-px h-14 w-full overflow-hidden sm:h-20">
           <svg
             viewBox="0 0 1440 120"
             preserveAspectRatio="none"
-            className="h-full w-full fill-[#F6F7FC]"
+            className="h-full w-full"
           >
-            <path d="M0,120 C360,10 1080,10 1440,120 L1440,120 L0,120 Z" />
+            <defs>
+              <linearGradient id="invoaCurveGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#E4E9FF" />
+                <stop offset="55%" stopColor="#F6F7FC" />
+                <stop offset="100%" stopColor="#F6F7FC" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0,118 C220,118 520,108 665,34 C700,14 740,14 775,34 C920,108 1220,118 1440,118 L1440,120 L0,120 Z"
+              fill="url(#invoaCurveGrad)"
+            />
           </svg>
         </div>
       </section>
