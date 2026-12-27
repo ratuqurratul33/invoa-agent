@@ -138,6 +138,23 @@
     #080d26;
 }
 
+.invoa-fluted-hero {
+  position: relative;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.045) 0px,
+      rgba(255, 255, 255, 0.045) 1px,
+      rgba(12, 24, 128, 0.08) 1px,
+      rgba(12, 24, 128, 0.08) 28px,
+      rgba(255, 255, 255, 0.025) 28px,
+      rgba(255, 255, 255, 0.025) 54px
+    ),
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(56, 87, 255, 0.65) 0%, transparent 72%),
+    radial-gradient(ellipse 55% 60% at 50% 100%, rgba(43, 70, 245, 0.9) 0%, transparent 75%),
+    linear-gradient(180deg, #060b3d 0%, #0b1670 48%, #1630c9 100%);
+}
+
 /* Harmonize PR #17 ApprovalPanel with INVOA dark & light theme without editing Rizkia's TSX */
 .hitl-scope .hitl-panel {
   background-color: var(--invoa-surface);
