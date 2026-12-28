@@ -61,22 +61,41 @@ export function createAgentClient(config: AgentClientConfig) {
     }
 
     if (!res.ok) {
+      let body: Partial<ApiErrorEnvelope> | null = null;
       try {
-        const body = (await res.json()) as Partial<ApiErrorEnvelope>;
+        body = (await res.json()) as Partial<ApiErrorEnvelope>;
+      } catch {
+        body = null;
+      }
+      if (res.status === 401) {
         throw new AgentApiError({
-          code: body.code ?? (res.status === 401 ? "UNAUTHENTICATED" : "INTERNAL_ERROR"),
-          message:
-            body.message ??
-            (res.status >= 500
-              ? FALLBACK_MODEL_ERROR.message
-              : "Permintaan tidak dapat diproses."),
-          recoverable: body.recoverable ?? res.status < 500,
-          hint: body.hint,
+          code: "UNAUTHENTICATED",
+          message: body?.message ?? "Sesi berakhir. Silakan masuk kembali.",
+          recoverable: false,
+          hint: body?.hint,
         });
-      } catch (err) {
-        if (err instanceof AgentApiError) throw err;
+      }
+      if (res.status === 403) {
+        throw new AgentApiError({
+          code: "FORBIDDEN_PROFILE",
+          message: body?.message ?? "Anda tidak memiliki akses ke profil ini.",
+          recoverable: false,
+          hint: body?.hint,
+        });
+      }
+      if (!body) {
         throw new AgentApiError(FALLBACK_MODEL_ERROR);
       }
+      throw new AgentApiError({
+        code: body.code ?? "INTERNAL_ERROR",
+        message:
+          body.message ??
+          (res.status >= 500
+            ? FALLBACK_MODEL_ERROR.message
+            : "Permintaan tidak dapat diproses."),
+        recoverable: body.recoverable ?? res.status < 500,
+        hint: body.hint,
+      });
     }
     return (await res.json()) as T;
   }

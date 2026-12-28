@@ -54,11 +54,16 @@ fn is_word_byte(b: u8) -> bool {
 
 fn has_email(text: &str) -> bool {
     for token in text.split_whitespace() {
-        let cleaned = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '@' && c != '.' && c != '_' && c != '-' && c != '+');
+        let cleaned = token
+            .trim_start_matches(|c: char| {
+                !c.is_ascii_alphanumeric() && c != '_' && c != '-' && c != '+'
+            })
+            .trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
         if let Some((local, domain)) = cleaned.split_once('@')
             && !local.is_empty()
             && !domain.contains('@')
-            && let Some((_, tld)) = domain.rsplit_once('.')
+            && let Some((host, tld)) = domain.rsplit_once('.')
+            && !host.is_empty()
             && tld.len() >= 2
             && tld.bytes().all(|b| b.is_ascii_alphabetic())
             && !domain.starts_with('.')
@@ -341,6 +346,9 @@ mod tests {
     #[test]
     fn blocks_sensitive_pii_and_credentials() {
         assert!(ensure_no_sensitive_cloud_data("email saya a@b.com").is_err());
+        assert!(ensure_no_sensitive_cloud_data("Hubungi a@example.com.").is_err());
+        assert!(ensure_no_sensitive_cloud_data("Kirim ke (admin@toko.co.id).").is_err());
+        assert!(ensure_no_sensitive_cloud_data("email a@b.com...").is_err());
         assert!(ensure_no_sensitive_cloud_data("hp 081234567890").is_err());
         assert!(ensure_no_sensitive_cloud_data("wa +62 812-3456-7890").is_err());
         assert!(ensure_no_sensitive_cloud_data("NIK 3201010101010001").is_err());

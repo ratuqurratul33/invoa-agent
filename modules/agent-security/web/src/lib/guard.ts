@@ -6,6 +6,8 @@ export const MAX_CHAT_LINES = 4;
 // Strip control chars, zero-width chars, and Unicode BiDi overrides (spoofing).
 const UNSAFE_CHARS =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+// Reject Unicode BiDi overrides before normalization to prevent visual nominal spoofing.
+const BIDI_OVERRIDES = /[\u202a-\u202e\u2066-\u2069]/;
 
 export function sanitizeChatInput(raw: string): string {
   return String(raw ?? "")
@@ -31,6 +33,12 @@ export function isGibberish(text: string): boolean {
 export function checkChatInput(
   raw: string,
 ): { ok: true; text: string } | { ok: false; reason: string } {
+  if (BIDI_OVERRIDES.test(String(raw ?? ""))) {
+    return {
+      ok: false,
+      reason: "Pesan mengandung karakter format tidak diizinkan.",
+    };
+  }
   const text = sanitizeChatInput(raw);
   if (!text) {
     return {
