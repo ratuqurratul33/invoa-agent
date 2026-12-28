@@ -41,7 +41,7 @@ Kalkulator menu dan website menu yang disebutkan tim menjadi referensi terpisah.
 | Komponen | Implementasi awal |
 |---|---|
 | Frontend | React dan TypeScript. Menangani delapan menu, formulir, panel agen, pratinjau unggahan, dan respons sukses/gagal dari API. |
-| Backend | Rust. API HTTP/JSON menangani otorisasi, aturan bisnis, transaksi, audit, tool agen, serta integrasi OCR/CSV dan PDF. Framework HTTP dan pustaka akses database ditetapkan saat setup. |
+| Backend | Rust dengan Axum. API HTTP/JSON menangani otorisasi JWT RS256, aturan bisnis, transaksi, audit, tool agen, serta integrasi OCR/CSV dan PDF. Database utama menggunakan Neon PostgreSQL. |
 | Data dan sesi | PostgreSQL untuk data bisnis dan audit. Backend memeriksa sesi dan profil pada setiap operasi data. Penyedia autentikasi dan penyimpanan objek dapat ditetapkan saat setup. |
 | Transaksi | Operasi yang mengubah beberapa tabel dijalankan dalam satu transaksi database, misalnya lewat fungsi PostgreSQL yang dipanggil server. Gunakan kunci unik untuk mencegah mutasi ganda dan validasi ulang versi rencana saat persetujuan. |
 | Agent dan OCR | Adapter model di server menyediakan tool baca, hitung, dan buat draft. OCR/vision mengembalikan draft terstruktur. Kalkulator HPP dan total invoice berjalan deterministik di aplikasi. |

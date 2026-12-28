@@ -2,6 +2,8 @@
 
 Untuk sinkronisasi tim, mulai dari [serah terima teknis Raka](technical-handover-raka.md). Acuan implementasi adalah [commit 4143661](https://github.com/ratuqurratul33/readme_INVOA/commit/4143661) setelah penggabungan lima modul. Aplikasi utama masih dalam tahap integrasi.
 
+`product-specs/` adalah sumber aturan produk. `docs/requirements/` adalah sumber kontrak teknis. Dokumentasi di `modules/*/README.md` hanya menjelaskan implementasi modul dan tidak menggantikan kedua sumber tersebut.
+
 | Dokumen | Gunakan untuk |
 |---|---|
 | [Lampiran PRD dan kriteria penerimaan](prd-alignment.md) | Menyamakan skenario demo, batas fitur dan keputusan terbuka |

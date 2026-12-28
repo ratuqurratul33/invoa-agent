@@ -1,6 +1,6 @@
 # NFR — INVOA AGENT
 
-Target berikut diuji di Vercel dengan Supabase dan data sintetis Mochi Hipud. Angka adalah target rilis. Acuan kebutuhan sistem ada di [SRS](SRS-INVOA-AGENT.md).
+Target berikut diuji di Vercel dengan Neon PostgreSQL dan data sintetis Mochi Hipud. Frontend menggunakan React + Vite dan backend menggunakan Rust + Axum. Angka adalah target rilis. Acuan kebutuhan sistem ada di [SRS](SRS-INVOA-AGENT.md).
 
 | Area | Target dan cara uji |
 |---|---|

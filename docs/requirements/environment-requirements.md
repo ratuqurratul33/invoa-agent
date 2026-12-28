@@ -8,9 +8,8 @@ File contoh: `backend/.env.example`
 |---|---:|---|---|
 | `SERVER_PORT` | Ya | Backend | Default `8080` |
 | `DATABASE_URL` | Ya | Backend | Connection string Neon PostgreSQL |
-| `JWT_SECRET` | Ya | Backend | Secret untuk signing JWT |
-| `JWT_ACCESS_TTL_SECONDS` | Ya | Backend | Masa berlaku access token |
-| `JWT_REFRESH_SECRET` | Jika refresh dipakai | Backend | Secret refresh token terpisah |
+| `CLERK_ISSUER` | Ya | Backend | Issuer Clerk yang dipercaya untuk JWT RS256 |
+| `CLERK_JWT_KEY` | Ya | Backend | Public key/JWKS configuration untuk verifikasi JWT Clerk |
 | `CORS_ALLOWED_ORIGINS` | Ya | Backend | Origin frontend yang diizinkan |
 | `RUST_LOG` | Tidak | Backend | Level logging |
 
@@ -27,7 +26,7 @@ File contoh: `frontend/.env.example`
 
 - `.env` tidak boleh di-commit.
 - `.env.example` hanya berisi nama variable dan nilai contoh non-rahasia.
-- `JWT_SECRET`, database credential, dan API key AI tidak boleh memakai prefix `VITE_`.
+- `CLERK_JWT_KEY`, database credential, dan API key AI tidak boleh memakai prefix `VITE_`.
 - Development, preview, dan production memiliki environment terpisah.
 - Neon branch/database untuk development tidak boleh menggunakan credential production.
 - Secret production disimpan di secret manager atau pengaturan deployment.

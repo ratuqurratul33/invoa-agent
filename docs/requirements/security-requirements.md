@@ -2,10 +2,13 @@
 
 ## Authentication
 
-- Login menghasilkan access JWT berumur pendek.
-- Refresh token, bila digunakan, harus dikelola secara aman dan dapat dicabut.
+- Authentication menggunakan Clerk-compatible JWT RS256.
+- Verifier wajib memeriksa `iss`, `sub`, `exp`, `nbf`, `azp`, dan `sid`.
+- Token dengan status `sts = pending` harus ditolak.
+- `sub` harus dipetakan ke user internal dan `sid` ke sesi yang valid.
+- Clerk mengelola session dan refresh token. Backend Rust tidak menyimpan atau merotasi refresh token.
 - Password tidak pernah disimpan dalam bentuk plaintext.
-- JWT secret hanya berada di environment backend.
+- Public key dan issuer JWT hanya dikonfigurasi di environment backend.
 - Endpoint yang dilindungi menolak token kosong, invalid, expired, atau token dari profile lain.
 
 ## Authorization

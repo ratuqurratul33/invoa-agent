@@ -24,7 +24,7 @@ Di root repo tersedia konfigurasi dan server verifikasi lokal end-to-end Neon:
 Sesuai SRS Bagian 2.2 dan 9:
 - **Branch Neon `preview`** (buat dengan `neon checkout preview --create`): hubungkan `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, dan kredensial Object Storage branch `preview` ke environment **Preview** di hosting backend Rust.
 - **Branch Neon `production`**: hubungkan ke environment **Production** di hosting backend Rust.
-- **Frontend Vercel** hanya menerima variabel publik URL API backend (misalnya `VITE_API_URL` untuk Vite atau `NEXT_PUBLIC_API_URL` untuk Next.js). Kredensial database dan AWS Object Storage tidak boleh dipasang di environment browser Vercel.
+- **Frontend React + Vite di Vercel** hanya menerima variabel publik `VITE_API_BASE_URL` untuk URL API backend. Kredensial database dan Object Storage tidak boleh dipasang di environment browser Vercel.
 
 ## Setup Neon PostgreSQL dan Object Storage
 
