@@ -100,6 +100,14 @@ pub struct AuditLogRecord {
     pub outcome: String,
 }
 
+#[derive(Debug, Clone)]
+struct StoredImport {
+    result: ConfirmCsvResult,
+    dataset: CsvDataset,
+    version: u32,
+    fingerprint: String,
+}
+
 /// Reference in-memory store modeling the atomic PostgreSQL transactions in `0001_initial_schema.sql`.
 #[derive(Debug, Clone)]
 pub struct InMemoryImportStore {
@@ -116,7 +124,7 @@ pub struct InMemoryImportStore {
     pub price_histories: Vec<PriceHistoryRecord>,
     pub audit_logs: Vec<AuditLogRecord>,
     idempotent_purchases: HashMap<(String, String), OcrPurchaseDraft>,
-    idempotent_imports: HashMap<(String, String), ConfirmCsvResult>,
+    idempotent_imports: HashMap<(String, String), StoredImport>,
 }
 
 impl InMemoryImportStore {
@@ -301,7 +309,17 @@ impl CsvImportSink for InMemoryImportStore {
     ) -> Option<ConfirmCsvResult> {
         self.idempotent_imports
             .get(&(profile_id.to_string(), idempotency_key.to_string()))
-            .cloned()
+            .map(|stored| stored.result.clone())
+    }
+
+    fn matches_import_replay(&self, preview: &CsvImportPreview, key: &str) -> bool {
+        self.idempotent_imports
+            .get(&(preview.profile_id.clone(), key.to_owned()))
+            .is_some_and(|stored| {
+                stored.version == preview.version
+                    && stored.dataset == preview.dataset
+                    && stored.fingerprint == preview.content_fingerprint
+            })
     }
 
     fn has_batch_fingerprint(
@@ -597,7 +615,12 @@ impl CsvImportSink for InMemoryImportStore {
         };
         self.idempotent_imports.insert(
             (preview.profile_id.clone(), idempotency_key.to_string()),
-            result.clone(),
+            StoredImport {
+                result: result.clone(),
+                dataset: preview.dataset,
+                version: preview.version,
+                fingerprint: preview.content_fingerprint.clone(),
+            },
         );
         Ok(result)
     }

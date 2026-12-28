@@ -1,44 +1,62 @@
+import { sharedMessages } from "./messages.ts";
+
 type Decode<T> = (body: unknown) => T;
 export type ApiConfig = {
   baseUrl: string;
   getToken: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 };
 
 const messages = {
+  ...sharedMessages,
   UNAUTHENTICATED: "Sesi berakhir. Silakan masuk kembali.",
-  FORBIDDEN_PROFILE: "Anda tidak memiliki akses ke profil ini.",
-  CONFLICT_VERSION: "Data berubah. Buat pratinjau baru.",
-  DUPLICATE_REQUEST: "Periksa transaksi yang sudah tersimpan.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",
   INVALID_INPUT: "Periksa data yang dikirim.",
   INVALID_RESPONSE: "Respons server tidak sesuai. Periksa status transaksi.",
+  TIMEOUT: "Waktu tunggu habis. Periksa status transaksi sebelum mencoba lagi.",
   NETWORK: "Koneksi terputus. Periksa status transaksi sebelum mencoba lagi.",
-  RATE_LIMITED: "Tunggu sebentar sebelum mencoba lagi.",
   INTERNAL_ERROR: "Permintaan gagal diproses.",
 };
 
 export class ApiFailure extends Error {
   readonly code: keyof typeof messages;
-  constructor(code: keyof typeof messages) {
+  readonly requestId?: string;
+  constructor(code: keyof typeof messages, requestId?: string) {
     super(messages[code]);
+    this.requestId = requestId;
     this.code = code;
   }
 }
 
+const aliases = new Map<string, keyof typeof messages>([
+  ["AUTH_INVALID", "UNAUTHENTICATED"],
+  ["AUTH_EXPIRED", "UNAUTHENTICATED"],
+  ["FORBIDDEN", "FORBIDDEN_PROFILE"],
+  ["VALIDATION_ERROR", "INVALID_INPUT"],
+  ["STALE_DATA", "CONFLICT_VERSION"],
+  ["PLAN_EXPIRED", "CONFLICT_VERSION"],
+  ["INSUFFICIENT_CASH", "INSUFFICIENT_BALANCE"],
+  ["AI_UNAVAILABLE", "MODEL_UNAVAILABLE"],
+]);
+
 async function failure(response: Response) {
-  if (response.status === 401) return new ApiFailure("UNAUTHENTICATED");
-  if (response.status === 403) return new ApiFailure("FORBIDDEN_PROFILE");
   const body = await response.json().catch(() => null);
-  const code = body?.code;
-  return new ApiFailure(
+  const id = body?.request_id;
+  const requestId = typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(id) ? id : undefined;
+  if (response.status === 401) return new ApiFailure("UNAUTHENTICATED", requestId);
+  if (response.status === 403) return new ApiFailure("FORBIDDEN_PROFILE", requestId);
+  const code = body?.errors?.[0]?.code ?? body?.code;
+  const normalized =
     typeof code === "string" && Object.hasOwn(messages, code)
       ? (code as keyof typeof messages)
-      : "INTERNAL_ERROR",
-  );
+      : (aliases.get(code) ?? "INTERNAL_ERROR");
+  return new ApiFailure(normalized, requestId);
 }
 
-export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
+export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30000 }: ApiConfig) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
+    throw new ApiFailure("INVALID_INPUT");
   const base = new URL(baseUrl);
   if (
     base.protocol !== "https:" &&
@@ -47,7 +65,12 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
     throw new ApiFailure("INVALID_INPUT");
   }
 
-  async function request(path: string, init: RequestInit, key?: string) {
+  async function request<T>(
+    path: string,
+    init: RequestInit,
+    read: (response: Response) => Promise<T>,
+    key?: string,
+  ) {
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       throw new ApiFailure("INVALID_INPUT");
     }
@@ -61,30 +84,36 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
       if (!/^[\x21-\x7e]{1,128}$/.test(key)) throw new ApiFailure("INVALID_INPUT");
       headers.set("Idempotency-Key", key);
     }
-    let response: Response;
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+    let response: Response | undefined;
     try {
+      signal.throwIfAborted();
       response = await fetchImpl(url.href, {
         ...init,
+        signal,
         headers,
         redirect: "error",
         credentials: "omit",
         cache: "no-store",
       });
+      if (!response.ok) throw await failure(response);
+      return await read(response);
     } catch (error) {
-      if (init.signal?.aborted) throw error;
-      throw new ApiFailure("NETWORK");
+      if (init.signal?.aborted) throw init.signal.reason;
+      if (deadline.aborted) throw new ApiFailure("TIMEOUT");
+      if (error instanceof ApiFailure) throw error;
+      throw new ApiFailure(response ? "INVALID_RESPONSE" : "NETWORK");
     }
-    if (!response.ok) throw await failure(response);
-    return response;
   }
 
-  async function json<T>(path: string, init: RequestInit, decode: Decode<T>, key?: string) {
-    const response = await request(path, init, key);
-    try {
-      return decode(response.status === 204 ? null : await response.json());
-    } catch {
-      throw new ApiFailure("INVALID_RESPONSE");
-    }
+  function json<T>(path: string, init: RequestInit, decode: Decode<T>, key?: string) {
+    return request(
+      path,
+      init,
+      async (response) => decode(response.status === 204 ? null : await response.json()),
+      key,
+    );
   }
 
   return {
@@ -108,15 +137,16 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
       return json(path, { method: "POST", body }, decode, `${ref.id}:v${ref.version}`);
     },
     async pdf(path: string, signal?: AbortSignal) {
-      const response = await request(path, { method: "GET", signal });
-      const blob = await response.blob();
-      if (
-        blob.type.split(";")[0] !== "application/pdf" ||
-        (await blob.slice(0, 5).text()) !== "%PDF-"
-      ) {
-        throw new ApiFailure("INVALID_RESPONSE");
-      }
-      return blob;
+      return request(path, { method: "GET", signal }, async (response) => {
+        const blob = await response.blob();
+        if (
+          blob.type.split(";")[0] !== "application/pdf" ||
+          (await blob.slice(0, 5).text()) !== "%PDF-"
+        ) {
+          throw new ApiFailure("INVALID_RESPONSE");
+        }
+        return blob;
+      });
     },
   };
 }

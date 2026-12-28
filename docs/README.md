@@ -1,6 +1,6 @@
 # Dokumentasi INVOA Agent
 
-Untuk sinkronisasi tim, mulai dari [serah terima teknis Raka](technical-handover-raka.md). Acuan implementasi adalah [commit 4143661](https://github.com/ratuqurratul33/readme_INVOA/commit/4143661) setelah penggabungan lima modul. Aplikasi utama masih dalam tahap integrasi.
+Mulai dari [serah terima teknis Raka](technical-handover-raka.md) untuk memahami alur transaksi dan kontrak antarmodul. Buka [pemeriksaan rilis](raka-readiness.md) untuk melihat hasil yang perlu diuji, langkah pemulihan dan pekerjaan yang masih menunggu integrasi. Pengujian lokal memakai data sintetis Mochi Hipud.
 
 `product-specs/` adalah sumber aturan produk. `docs/requirements/` adalah sumber kontrak teknis. Dokumentasi di `modules/*/README.md` hanya menjelaskan implementasi modul dan tidak menggantikan kedua sumber tersebut.
 

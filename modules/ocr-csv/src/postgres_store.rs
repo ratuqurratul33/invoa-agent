@@ -84,6 +84,7 @@ impl<'a> PostgresImportStore<'a> {
 
     // Serialize confirmations for one business, including the replay check.
     fn begin(&mut self, channel: &str, key: &str) -> Result<Sink<'_>> {
+        crate::error::validate_idempotency_key(key)?;
         let mut tx = self.db.transaction()?;
         let p = self.profile;
         if tx
@@ -95,7 +96,7 @@ impl<'a> PostgresImportStore<'a> {
         {
             return Err(OcrCsvError::forbidden_profile());
         }
-        let replay = tx
+        let mut replay = tx
             .query_opt(
                 "SELECT coalesce(after_json, '{}'::jsonb)
              FROM audit_logs
@@ -104,9 +105,25 @@ impl<'a> PostgresImportStore<'a> {
              AND trace_id=$3
              AND outcome='success'
              AND action IN ('confirm_csv_import', 'confirm_ocr_purchase')",
-                &[&p, &channel, &key.trim()],
+                &[&p, &channel, &key],
             )?
             .map(|row| row.get::<_, Value>(0));
+        // Older audit records already contain a complete approved draft.
+        if channel == "ocr"
+            && let Some(data) = replay.as_mut()
+            && data["draft"].get("raw_extraction").is_none()
+        {
+            let id = data["draft"]["id"].as_str().ok_or_else(duplicate)?;
+            let row = tx
+                .query_opt(
+                    "SELECT corrected_payload_json FROM ocr_drafts
+                 WHERE profile_id=$1 AND id=$2 AND status='approved'
+                   AND corrected_payload_json IS NOT NULL",
+                    &[&p, &id],
+                )?
+                .ok_or_else(duplicate)?;
+            data["draft"] = row.get(0);
+        }
         let ctx = if replay.is_some() {
             // Authorized retries only need the committed result, even if the account is now inactive.
             ProfileContext::default()
@@ -360,7 +377,7 @@ impl PurchaseApprovalSink for Sink<'_> {
             "INSERT INTO audit_logs(id, profile_id, actor_user_id, source_channel, action, entity_type,
                  entity_id, plan_version, after_json, outcome, trace_id) VALUES(gen_random_uuid()::text,
                  $1, $2, 'ocr', 'confirm_ocr_purchase', 'purchase', $3, $4, $5, 'success', $6)",
-            &[&p,&self.owner,&id,&(d.version as i32),&json!({"draft":approved,"receipt":receipt}),&key])?;
+            &[&p,&self.owner,&id,&(d.version as i32),&json!({"draft":{"id":approved.id,"supplier_id":approved.supplier_id},"receipt":receipt}),&key])?;
         Ok(approved)
     }
 }

@@ -18,6 +18,14 @@ Crate Rust terisolasi untuk memenuhi **Issue #12** (Kartu 11 di `KANBAN-INVOA.md
 | `csv_import::confirm_csv_import` + `CsvImportSink` | Menegakkan isolasi profil, idempotensi, dedup fingerprint batch, versi optimistik, dan saldo kas atomik. | Ratu (transaksi PostgreSQL) |
 | `memory_store::InMemoryImportStore` | Implementasi referensi in-memory dari `PurchaseApprovalSink` dan `CsvImportSink` untuk pengujian tanpa DB. | Pengujian lokal & CI |
 
+## Batas input dan penyimpanan
+
+- Batas modul adalah 1 MiB, 100 baris data dan 24 kolom untuk CSV serta 5 MiB untuk bon. Terapkan batas di server sebelum membaca seluruh unggahan. Untuk gambar, batasi juga ukuran setelah dekode.
+- Adapter pemetaan hanya menerima nama kolom baku atau `column_N` dan daftar sampel kosong. Periksa hasilnya karena judul yang tidak dikenal bisa memerlukan pemetaan manual.
+- Kunci konfirmasi berisi 1 sampai 128 karakter ASCII yang terlihat tanpa spasi. Gunakan kunci yang sama hanya untuk mengulang permintaan identik.
+- Untuk adapter kustom `CsvImportSink`, implementasikan `matches_import_replay` untuk mencocokkan versi, jenis data dan sidik berkas. Implementasi bawaan menolak pengulangan tanpa bukti kecocokan. Adapter PostgreSQL dan memori sudah mendukung pemeriksaan ini.
+- Untuk OCR, audit baru menyimpan ID draf, ID pemasok dan nomor bon yang dinormalisasi. Teks ekstraksi tetap di `ocr_drafts`. Pertahankan draf yang disetujui bersama audit selama masa percobaan ulang. Pembacaan audit lama masih didukung. Perubahan ini tidak menghapus riwayat lama.
+
 ## Aturan Bisnis yang Ditegakkan
 
 - `BR-01`: Setiap draft/preview dan aksi revisi/batal/konfirmasi memeriksa kesamaan `profile_id` dan gagal tertutup dengan `FORBIDDEN_PROFILE`.
@@ -55,7 +63,7 @@ Untuk pengeluaran berjalan, tampilkan saldo sebelum dan sesudah dari `impact.cas
 
 ### Tes integrasi lokal
 
-Gunakan database PostgreSQL sementara tanpa data pengguna. Tes membuat skema unik per kasus dan meninggalkannya untuk diperiksa sampai database sementara dibuang. Koneksi tes lokal menggunakan `NoTls`. Atur `TEST_DB` ke URL database tersebut dan `DATA_HPP` ke direktori `modules/data-hpp` dari PR #18 (default `../data-hpp`). Jalankan dari direktori crate.
+Gunakan database PostgreSQL sementara tanpa data pengguna. Tes membuat skema unik per kasus dan meninggalkannya untuk diperiksa sampai database sementara dibuang. Koneksi tes lokal menggunakan `NoTls`. Atur `TEST_DB` ke URL database tersebut dan `DATA_HPP` ke direktori `modules/data-hpp` yang mencakup migrasi 0001 dan 0002 (default `../data-hpp`). Jalankan dari direktori crate.
 
 ```sh
 cargo test --all-features

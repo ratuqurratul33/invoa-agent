@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 
 const { Client } = pg;
+class CliError extends Error {}
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const moduleRoot = path.resolve(__dirname, "..");
 
@@ -60,12 +61,12 @@ function getConnectionConfig() {
     process.env.DATABASE_URL_DIRECT ||
     process.env.DATABASE_URL;
   if (!urlString) {
-    throw new Error(
+    throw new CliError(
       "DATABASE_URL_UNPOOLED, DATABASE_URL_DIRECT, atau DATABASE_URL belum diatur. Jalankan `neon deploy` atau salin modules/data-hpp/.env.example menjadi .env.",
     );
   }
   if (urlString.includes("<user>") || urlString.includes("<endpoint>")) {
-    throw new Error(
+    throw new CliError(
       "DATABASE_URL masih berupa placeholder dari .env.example. Isi dengan connection string asli sebelum menjalankan perintah DB.",
     );
   }
@@ -73,7 +74,7 @@ function getConnectionConfig() {
   try {
     parsed = new URL(urlString);
   } catch {
-    throw new Error("Format connection string database tidak valid.");
+    throw new CliError("Format connection string database tidak valid.");
   }
   const sslMode = parsed.searchParams.get("sslmode")?.toLowerCase() ?? null;
   const isLocalHost =
@@ -86,19 +87,21 @@ function getConnectionConfig() {
     sslMode === "verify-full" ||
     (!isLocalHost && sslMode !== "disable");
 
-  return {
+  const client = new Client({
     connectionString: urlString,
     ssl: useSsl ? { rejectUnauthorized: true } : false,
-    safeTarget: `${parsed.hostname}:${parsed.port || "5432"}${parsed.pathname}`,
+    connectionTimeoutMillis: 10000,
+  });
+  const host = client.host.includes(":") ? `[${client.host}]` : client.host;
+  return {
+    client,
+    endpoint: parsed,
+    safeTarget: `${host}:${client.port}/${encodeURIComponent(client.database)}`,
   };
 }
 
-async function withClient(fn) {
-  const cfg = getConnectionConfig();
-  const client = new Client({
-    connectionString: cfg.connectionString,
-    ssl: cfg.ssl,
-  });
+async function withClient(fn, cfg = getConnectionConfig()) {
+  const { client } = cfg;
   await client.connect();
   try {
     return await fn(client, cfg.safeTarget);
@@ -108,6 +111,7 @@ async function withClient(fn) {
 }
 
 async function applyMigrations(client) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('invoa.schema_migrations'))");
   await client.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version TEXT PRIMARY KEY,
@@ -128,19 +132,9 @@ async function applyMigrations(client) {
       continue;
     }
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
-    await client.query("BEGIN");
-    try {
-      await client.query(sql);
-      await client.query(
-        "INSERT INTO schema_migrations (version) VALUES ($1)",
-        [file],
-      );
-      await client.query("COMMIT");
-      console.log(`applied migration ${file}`);
-    } catch (err) {
-      await client.query("ROLLBACK");
-      throw err;
-    }
+    await client.query(sql);
+    await client.query("INSERT INTO schema_migrations (version) VALUES ($1)", [file]);
+    console.log(`prepared migration ${file}`);
   }
 }
 
@@ -174,13 +168,13 @@ async function snapshotCounts(client, profileId) {
 
 function assertEqual(actual, expected, label) {
   if (actual !== expected) {
-    throw new Error(`Verifikasi gagal untuk ${label}: dapat ${actual}, harapan ${expected}`);
+    throw new CliError(`Verifikasi gagal untuk ${label}: dapat ${actual}, harapan ${expected}`);
   }
 }
 
 function requireRow(row, label) {
   if (!row) {
-    throw new Error(`Verifikasi gagal: baris ${label} tidak ditemukan.`);
+    throw new CliError(`Verifikasi gagal: baris ${label} tidak ditemukan.`);
   }
   return row;
 }
@@ -201,10 +195,22 @@ async function main() {
 
   if (cmd === "migrate") {
     await withClient(async (client, target) => {
-      await applyMigrations(client);
+      await client.query("BEGIN");
+      try {
+        await client.query("SET LOCAL lock_timeout = '15s'");
+        await applyMigrations(client);
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      }
       console.log(`OK migrations complete on ${target}`);
     });
     return;
+  }
+
+  if (["seed", "reset", "verify"].includes(cmd) && profileId !== "profile_mochi_hipud_demo") {
+    throw new CliError("Operasi demo hanya untuk profile_mochi_hipud_demo.");
   }
 
   if (cmd === "seed") {
@@ -217,25 +223,37 @@ async function main() {
   }
 
   if (cmd === "reset") {
+    const cfg = getConnectionConfig();
+    const { endpoint } = cfg;
+    const overrides = ["host", "hostaddr", "port", "dbname", "database", "options"];
+    if (
+      process.argv[3] !== "--confirm-reset" ||
+      process.argv[4] !== cfg.safeTarget ||
+      !endpoint.hostname ||
+      cfg.client.connectionParameters.options ||
+      endpoint.pathname.length < 2 ||
+      overrides.some((key) => endpoint.searchParams.has(key))
+    ) {
+      throw new CliError(
+        "Periksa db:check lalu gunakan db:reset -- --confirm-reset host:port/database khusus demo.",
+      );
+    }
     const resetSql = fs.readFileSync(RESET_FILE, "utf8");
     await withClient(async (client, target) => {
+      const targetDb = await client.query("SELECT current_database() AS name");
+      if (targetDb.rows[0].name !== decodeURIComponent(endpoint.pathname.slice(1))) {
+        throw new CliError("Database aktif berbeda dari target reset.");
+      }
       await client.query(resetSql);
       console.log(`OK demo profile reset on ${target}`);
-    });
+    }, cfg);
     return;
   }
 
   if (cmd === "verify") {
-    const seedSql = fs.readFileSync(SEED_FILE, "utf8");
     await withClient(async (client, target) => {
-      const countsBefore = await snapshotCounts(client, profileId);
-      await client.query(seedSql);
-      const countsAfter = await snapshotCounts(client, profileId);
-      assertEqual(
-        JSON.stringify(countsAfter),
-        JSON.stringify(countsBefore),
-        "idempotensi re-seed",
-      );
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const counts = await snapshotCounts(client, profileId);
 
       const cashRes = await client.query(
         "SELECT balance_rp::bigint AS bal FROM cash_accounts WHERE id = 'cash_kas_utama' AND profile_id = $1",
@@ -289,15 +307,17 @@ async function main() {
       assertEqual(inv.is_historical, true, "is_historical inv_demo_001");
       assertEqual(Number(inv.total), 40000, "total inv_demo_001");
 
-      console.log(`OK verified ${target}:`, countsAfter);
+      await client.query("COMMIT");
+      console.log(`OK verified ${target}:`, counts);
     });
     return;
   }
 
-  throw new Error(`Perintah tidak dikenal: ${cmd}. Gunakan check|migrate|seed|reset|verify.`);
+  throw new CliError(`Perintah tidak dikenal: ${cmd}. Gunakan check|migrate|seed|reset|verify.`);
 }
 
 main().catch((err) => {
-  console.error(`ERROR: ${err.message}`);
+  const code = /^[A-Z0-9_]{3,24}$/.test(err.code) ? err.code : "DB_ERROR";
+  console.error(err instanceof CliError ? err.message : `Operasi database gagal (${code}). Periksa koneksi dan log server.`);
   process.exitCode = 1;
 });

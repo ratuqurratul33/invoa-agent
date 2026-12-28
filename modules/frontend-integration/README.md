@@ -30,6 +30,9 @@ Pasang satu `ApprovalPanel` dari #17 di layout bersama agar draft bertahan ketik
 
 ```tsx
 const state = useSyncExternalStore(panel.subscribe, panel.read);
+if (state.kind === "answer") {
+  return <p role="status">{state.answer}</p>;
+}
 return (
   <ApprovalPanel
     state={state}
@@ -38,12 +41,12 @@ return (
     onRevise={panel.onRevise}
     onRetry={panel.onRetry}
     onSelectCandidate={selectCandidate}
-    onOpenManualForm={openManualForm}
+    onOpenManualForm={state.kind === "error" && state.error.code === "INTERNAL_ERROR" ? undefined : openManualForm}
   />
 );
 ```
 
-`selectCandidate` dan `openManualForm` milik aplikasi. Klien #17 saat ini menyediakan buat, revisi, setujui, dan batal. Kontrak pemilihan kandidat belum tersedia. Jika versi kedaluwarsa, tindakan buat ulang memakai pesan awal. Pengguna perlu meninjau dan menerapkan kembali koreksi.
+`selectCandidate` dan `openManualForm` milik aplikasi. Modul menerima draf langsung serta respons bertanda draft, clarify dan answer. Tampilkan jawaban informasional sebagai teks terpisah dari ApprovalPanel. Klarifikasi memakai state clarifying. Bila daftar kandidat kosong, minta jawaban tertulis. Jika koneksi terputus saat menyetujui, periksa status transaksi dan gunakan `panel.onRetry` agar kuncinya tetap sama. Jangan tawarkan input manual sebelum hasilnya jelas. Hanya draf yang menunggu persetujuan dapat disimpan. Kontrak pemilihan kandidat belum tersedia. Jika versi kedaluwarsa, tindakan buat ulang memakai pesan awal. Pengguna perlu meninjau dan menerapkan kembali koreksi.
 
 ## Kontrak yang perlu disepakati
 
@@ -60,6 +63,12 @@ return (
 
 Issue #9 mencantumkan tujuh menu. SRS bagian 4 juga memuat Mitra. Modul menyediakan data `partners` terpisah dari daftar tujuh menu. Konfirmasi navigasinya dengan tim UI. Aturan stok invoice masih mengikuti usulan ADR #18. Frontend hanya membaca ulang stok.
 
+## Galat API
+
+`createApi` membatasi permintaan HTTP hingga 30 detik secara default. Sesuaikan `timeoutMs` untuk unggahan atau PDF. Waktu tunggu dimulai setelah token tersedia. Galat `TIMEOUT` tidak membatalkan transaksi yang sudah masuk ke server. Periksa status sebelum mengulang dengan kunci yang sama.
+
+`createApi` membaca kode pertama dalam `errors[]` atau `code` tingkat atas. `STALE_DATA` dan `PLAN_EXPIRED` menjadi `CONFLICT_VERSION`, `INSUFFICIENT_CASH` menjadi `INSUFFICIENT_BALANCE` dan `AI_UNAVAILABLE` menjadi `MODEL_UNAVAILABLE`. Simpan `ApiFailure.requestId` untuk penelusuran bila tersedia. Status HTTP 401 dan 403 selalu diutamakan. Klien agen terpisah masih memerlukan kode tingkat atas.
+
 ## Form, unggahan, dan PDF
 
 - Gunakan `api.post(path, payload, decode, key)` untuk JSON atau FormData. Untuk penulisan manual, pertahankan satu kunci per aksi sampai hasilnya jelas. Jangan mengulangi penulisan secara otomatis. Batasi sumber rute ke konfigurasi aplikasi. Izinkan header Authorization, Content-Type dan Idempotency-Key di server untuk origin frontend.
@@ -69,7 +78,7 @@ Issue #9 mencantumkan tujuh menu. SRS bagian 4 juga memuat Mitra. Modul menyedia
 
 ## Verifikasi lokal
 
-Node 22.20.0, npm 11.6.2 dan TypeScript 5.9.3. Jalankan dari direktori ini.
+Node 22.20.0, npm 11.6.2 dan TypeScript 5.9.3. Jalankan dari direktori ini. Typecheck memerlukan sumber TypeScript di `../agent-security/web/src`.
 
 ```sh
 npm ci

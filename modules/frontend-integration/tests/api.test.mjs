@@ -69,3 +69,61 @@ test("upload preserves browser multipart boundary, errors are safe, PDF must be 
   ).pdf("/pdf");
   assert.equal(pdf.type, "application/pdf");
 });
+
+test("business errors map documented codes and keep only a safe request id", async () => {
+  for (const [raw, code] of [
+    ["STALE_DATA", "CONFLICT_VERSION"],
+    ["INSUFFICIENT_CASH", "INSUFFICIENT_BALANCE"],
+    ["AI_UNAVAILABLE", "MODEL_UNAVAILABLE"],
+    ["unknown", "INTERNAL_ERROR"],
+  ]) {
+    const client = api(async () =>
+      Response.json(
+        { errors: [{ code: raw, detail: "internal" }], request_id: "req_123" },
+        { status: 409 },
+      ),
+    );
+    await assert.rejects(
+      client.read("/example", number),
+      (e) => e.code === code && e.requestId === "req_123" && !e.message.includes("internal"),
+    );
+  }
+  const denied = api(async () =>
+    Response.json({ code: "STALE_DATA", request_id: "unsafe string" }, { status: 403 }),
+  );
+  await assert.rejects(denied.read("/example", number), {
+    code: "FORBIDDEN_PROFILE",
+    requestId: undefined,
+  });
+});
+
+test("a timed-out write is not retried, and caller cancellation stays distinct", async () => {
+  let calls = 0;
+  const client = createApi({
+    baseUrl: "https://example.test",
+    getToken: async () => "test",
+    timeoutMs: 25,
+    fetchImpl: async (_, { signal }) => {
+      calls++;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(Response.json(1)), 200);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    },
+  });
+  await assert.rejects(client.confirm("/confirm", { id: "a", version: 1 }, number), {
+    code: "TIMEOUT",
+  });
+  assert.equal(calls, 1);
+  const cancel = new AbortController();
+  cancel.abort();
+  await assert.rejects(client.read("/example", number, cancel.signal), { name: "AbortError" });
+  assert.equal(calls, 1);
+});

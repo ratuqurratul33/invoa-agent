@@ -1,0 +1,77 @@
+name: Data, HPP, imports and frontend integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: invoa_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEST_DB: postgresql://postgres:invoa_test_only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.20.0
+      - name: Build and verify data contracts
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm test
+          node --test modules/data-hpp/scripts/test/database.integration.mjs
+      - name: Exercise demo backup and restore
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          export DATABASE_URL_UNPOOLED="$TEST_DB"
+          npm run db:migrate
+          npm run db:seed
+          npm run db:verify
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc -f /tmp/demo.dump postgres
+          docker exec "$PG_CONTAINER" createdb -U postgres restore_smoke
+          docker exec "$PG_CONTAINER" pg_restore -U postgres -d restore_smoke --exit-on-error /tmp/demo.dump
+          DATABASE_URL_UNPOOLED="${TEST_DB%/*}/restore_smoke" npm run db:verify
+      - name: Verify frontend and agent contracts
+        working-directory: modules/frontend-integration
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          npm run test:agent
+      - name: Prepare Rust
+        run: |
+          rustup default stable
+          rustup component add rustfmt clippy
+          rustc --version
+      - name: Check HPP
+        working-directory: modules/hpp-calculator
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Check OCR and CSV with PostgreSQL
+        working-directory: modules/ocr-csv
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
+          cargo test --locked --all-features -- --include-ignored

@@ -1,5 +1,7 @@
 # INVOA Agent · Serah terima teknis Raka
 
+> [Pembaruan modul dan pemeriksaan rilis](raka-readiness.md) mencakup integrasi agen, migrasi 0002, verifikasi baca-saja dan batas unggahan. Dokumen ini membedakan versi awal dan perubahan modul sesudahnya.
+
 **Acuan** [main pada 4143661](https://github.com/ratuqurratul33/readme_INVOA/tree/4143661), 27 Desember 2026. Studi kasus menggunakan data sintetis Mochi Hipud. Dokumen ini mencatat implementasi setelah penggabungan PR #17–#21 dan keputusan yang masih perlu disepakati bersama Ratu.
 
 | Kebutuhan pembaca | Buka |
@@ -31,7 +33,7 @@
 
 ## 2. Model data dan tata nama
 
-Gunakan [migrasi 0001](../modules/data-hpp/migrations/0001_initial_schema.sql) sebagai acuan fisik. Gunakan [glosarium](../modules/data-hpp/GLOSSARY.md) untuk istilah pengguna. Dokumen ini mempertahankan skema aktif. Perubahan nama fisik memerlukan migrasi, pembaruan kueri, pengujian kompatibilitas serta rencana pemulihan.
+Gunakan [migrasi 0001](../modules/data-hpp/migrations/0001_initial_schema.sql) sebagai acuan tabel dan kolom. [Migrasi 0002](../modules/data-hpp/migrations/0002_confirmation_replay.sql) menambahkan indeks pencarian konfirmasi pada `audit_logs`. Struktur tabel dan relasi pada ERD tetap sama. Gunakan [glosarium](../modules/data-hpp/GLOSSARY.md) untuk istilah pengguna. Dokumen ini mempertahankan skema aktif. Perubahan nama fisik memerlukan migrasi, pembaruan kueri, pengujian kompatibilitas serta rencana pemulihan.
 
 | Istilah di [requirement database](requirements/database-requirements.md) | Implementasi SQL | Implikasi |
 |---|---|---|
@@ -106,11 +108,11 @@ Skema mendukung `draft`, `unpaid`, `paid` dan `cancelled`. Batas unik pada `paym
 
 ## 4. Kontrak antarmodul dan keputusan integrasi
 
-| Titik temu | Kondisi pada commit acuan | Keputusan yang dibutuhkan |
+| Titik temu | Kondisi integrasi | Keputusan yang dibutuhkan |
 |---|---|---|
 | Rute publik | [Requirement API](requirements/api-requirements.md) memakai awalan `/api/v1`. [Klien agen](../modules/agent-security/web/src/lib/agentClient.ts) memakai `/api/agent/drafts` dan akhiran `/{id}/revise`, `/{id}/approve`, `/{id}/cancel`, semuanya POST. | Ratu dan Rizkia menetapkan path publik dan cara menangani versi. Belum ada router bisnis di Axum. |
-| Bentuk sukses | Dokumen API membungkus hasil dalam `success/data/message/request_id`. [Contoh agen](../modules/agent-security/contracts/api-contract.md) mengirim draf langsung. [Tipe agen](../modules/agent-security/web/src/types.ts) mendefinisikan `kind` berupa `draft`, `clarify` atau `answer`. | Putuskan satu format di batas HTTP. Normalisasi respons, uji ketiga bentuk dan perbarui [pengendali panel](../modules/frontend-integration/src/panel.ts) yang masih menerima draf langsung. |
-| Galat | Dokumen mensyaratkan `errors[]` dan `STALE_DATA`. Klien membaca `code` tingkat atas dan `CONFLICT_VERSION`. | Petakan konflik ke pembuatan pratinjau baru. Pertahankan pembeda sesi, hak profil, saldo kurang dan kegagalan model. Jangan tampilkan rincian internal. |
+| Bentuk sukses | Dokumen API membungkus hasil dalam `success/data/message/request_id`. [Contoh agen](../modules/agent-security/contracts/api-contract.md) mengirim draf langsung. [Tipe agen](../modules/agent-security/web/src/types.ts) mendefinisikan `kind` berupa `draft`, `clarify` atau `answer`. | Konfirmasi format HTTP bersama tim backend. [Pengendali panel](../modules/frontend-integration/src/panel.ts) menerima draf langsung dan ketiga jenis respons. Tampilkan jawaban informasional di luar panel persetujuan. |
+| Galat | [Klien API bisnis](../modules/frontend-integration/README.md#galat-api) membaca `errors[0].code` atau `code` dan memetakan `STALE_DATA` ke `CONFLICT_VERSION`. Klien agen masih membaca kode tingkat atas. | Petakan konflik ke pembuatan pratinjau baru. Pertahankan pembeda sesi, hak profil, saldo kurang dan kegagalan model. Jangan tampilkan rincian internal. |
 | Konfirmasi | [Klien integrasi](../modules/frontend-integration/src/api.ts) mengirim `expected_version` dan `Idempotency-Key: <id>:v<versi>`. Rute usulan impor masih generik. | Tetapkan letak ID batch atau draf. Ambil objek terbaru di server, lalu cek profil, status, versi dan dampak. Jangan menerima total akhir dari browser sebagai bukti persetujuan. |
 | Identitas | [Requirement keamanan](requirements/security-requirements.md) menyebut JWT secret. [Verifier agen](../modules/agent-security/rust/src/auth.rs) memakai Clerk RS256. Pemilik SQL memakai `users.id`. | Sepakati penerbit, pemetaan identitas eksternal ke pengguna internal dan penolakan lintas profil. Jangan memakai akun seed untuk login publik. |
 | Penyimpanan | `PostgresImportStore` memakai klien sinkron. Server Rust memakai Tokio. Ledger agen memakai memori proses. | Jalankan pekerjaan sinkron di worker blocking atau pilih adapter asinkron. Untuk transaksi agen, simpan hasil idempotensi secara persisten. |
@@ -125,8 +127,8 @@ Untuk bon dan CSV, kirim `FormData` tanpa memaksakan batas multipart. Untuk PDF 
 ### Risiko yang perlu diuji sebelum rilis
 
 1. Uji [filter Rust](../modules/agent-security/rust/src/guard.rs) dengan alamat sintetis di akhir kalimat, misalnya `Hubungi a@example.com.`. Titik akhir dapat membuat pemeriksaan domain gagal mendeteksi alamat. Periksa juga apakah [filter web](../modules/agent-security/web/src/lib/guard.ts) menolak karakter pengubah arah Unicode sebelum normalisasi. Jangan mengirim teks mentah atau sampel pelanggan ke layanan eksternal.
-2. Bandingkan hasil `createDraft` dengan tipe panel. Tes HTTP tiruan yang hanya menerima contoh draf langsung tidak cukup membuktikan kompatibilitas respons bertanda `kind`.
-3. Uji klik ganda, dua tab, pengulangan setelah koneksi putus, konflik saldo dan transaksi yang gagal di tengah. Adapter impor memakai `audit_logs.trace_id` untuk menemukan hasil terdahulu. Kebijakan retensi audit harus mempertimbangkan kebutuhan ini.
+2. Ulangi [tes kontrak agen](../modules/frontend-integration/tests/agent-contract.mjs) dengan layanan nyata di staging. Periksa klarifikasi tanpa pilihan dan koneksi terputus saat menyetujui. Jangan menawarkan input manual bila hasil transaksi belum diketahui.
+3. Uji klik ganda, dua tab, pengulangan setelah koneksi putus, konflik saldo dan transaksi yang gagal di tengah. Adapter impor memakai `audit_logs.trace_id` untuk menemukan hasil terdahulu. Simpan audit dan draf OCR yang disetujui selama masa percobaan ulang. Lihat [batas dan penyimpanan](../modules/ocr-csv/README.md#batas-input-dan-penyimpanan).
 4. Batasi origin CORS ke frontend yang disetujui. Periksa format dan ukuran unggahan pada server. SVG contoh hanya untuk pengujian internal. Hindari URL unduhan privat di log.
 
 ## Verifikasi lokal
@@ -172,7 +174,7 @@ Untuk tes silang, masuk ke `modules/frontend-integration` dan jalankan `npm run 
 2. Jalankan `npm run db:migrate`. Runner mencatat versi dalam `schema_migrations` dan melakukan rollback bila migrasi gagal. Tambahkan migrasi bernomor baru untuk perubahan selanjutnya.
 3. Jalankan `npm run db:seed` lalu `npm run db:verify` sebelum menjalankan transaksi demo. Pemeriksaan mengharapkan kondisi awal. Setelah transaksi berjalan, bandingkan hasil dengan skenario terkait.
 4. Untuk pengujian Rust terisolasi, atur `TEST_DB` dan `DATA_HPP`, lalu jalankan `cargo test --locked --manifest-path modules/ocr-csv/Cargo.toml --features postgres --test postgres -- --ignored`. Setiap kasus membuat skema terpisah. Buang database sementara setelah pengujian.
-5. **Reset menghapus data.** [SQL reset](../modules/data-hpp/seed/reset_mochi_hipud.sql) menyebut profil `profile_mochi_hipud_demo` dan pengguna `user_owner_mochi` secara literal. Mengganti `DEMO_PROFILE_ID` tidak mengubah sasaran SQL. Jika perlu memulihkan demo yang memang boleh dibuang, verifikasi target dan cadangan sebelum `npm run db:reset`, kemudian seed dan verifikasi ulang. Pemulihan data pengguna memerlukan backup tersendiri.
+5. **Reset menghapus data.** [SQL reset](../modules/data-hpp/seed/reset_mochi_hipud.sql) menyebut profil `profile_mochi_hipud_demo` dan pengguna `user_owner_mochi` secara literal. Runner menolak profil lain. SQL memeriksa kepemilikan dan penanda `is_demo`. Jika perlu memulihkan demo yang memang boleh dibuang, verifikasi target dan cadangan sebelum `npm run db:reset -- --confirm-reset host:port/database`, kemudian seed dan verifikasi ulang. Pemulihan data pengguna memerlukan backup tersendiri.
 
 ### Serah terima rilis
 

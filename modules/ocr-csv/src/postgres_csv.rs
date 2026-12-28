@@ -74,14 +74,6 @@ impl PostgresImportStore<'_> {
     ) -> Result<ConfirmCsvResult> {
         let p = self.profile;
         let mut sink = self.begin("csv", key)?;
-        if let Some(previous) = &sink.replay
-            && (previous["version"] != version
-                || version != preview.version
-                || previous["fingerprint"] != preview.content_fingerprint
-                || previous["dataset"] != preview.dataset.as_str())
-        {
-            return Err(duplicate());
-        }
         let result = confirm_csv_import(&mut sink, preview, p, version, key)?;
         sink.tx.commit()?;
         Ok(result)
@@ -91,6 +83,13 @@ impl PostgresImportStore<'_> {
 impl CsvImportSink for Sink<'_> {
     fn find_idempotent_import(&self, _: &str, _: &str) -> Option<ConfirmCsvResult> {
         serde_json::from_value(self.replay.as_ref()?["result"].clone()).ok()
+    }
+    fn matches_import_replay(&self, preview: &CsvImportPreview, _: &str) -> bool {
+        self.replay.as_ref().is_some_and(|previous| {
+            previous["version"] == preview.version
+                && previous["fingerprint"] == preview.content_fingerprint
+                && previous["dataset"] == preview.dataset.as_str()
+        })
     }
     fn has_batch_fingerprint(&self, _: &str, dataset: CsvDataset, fingerprint: &str) -> bool {
         self.ctx

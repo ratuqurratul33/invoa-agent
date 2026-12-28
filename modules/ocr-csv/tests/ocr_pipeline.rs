@@ -452,3 +452,14 @@ fn rejects_insufficient_balance_and_stale_cash_snapshot_on_confirm() {
     assert_eq!(err_stale.code, ErrorCode::ConflictVersion);
     assert_eq!(stale_store.cash_balance_rp("cash_kas_utama"), Some(900_000));
 }
+
+#[test]
+fn provider_details_stay_private_and_oversize_receipts_stop_before_extraction() {
+    let ctx = mochi_hipud_context();
+    let extractor = StaticExtractor(Err(OcrCsvError::ocr_unavailable("private-provider-detail")));
+    let err = extract_purchase_draft("ocr1", b"test", &ctx, &extractor).unwrap_err();
+    assert!(!err.message.contains("private-provider-detail"));
+    let large = vec![0; 5 * 1024 * 1024 + 1];
+    let err = extract_purchase_draft("ocr2", &large, &ctx, &extractor).unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidInput);
+}
