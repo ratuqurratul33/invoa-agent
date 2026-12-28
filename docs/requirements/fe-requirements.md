@@ -6,6 +6,25 @@ Frontend menggunakan React + Vite. Entry point berada di `frontend/src/main.jsx`
 
 Struktur awal: `components/`, `layouts/`, `pages/`, `routes/`, `services/`, `hooks/`, `stores/`, `types/`, `utils/`, dan `assets/`.
 
+## Arsitektur shell
+
+- Mobile menggunakan floating bottom navigation 5 slot: Home, Invoice, VOA, HPP, dan Lainnya.
+- Desktop menggunakan sidebar 248px yang dapat collapse menjadi 72px, topbar 64px, dan drawer VOA opsional 400px.
+- Mobile dan desktop menggunakan API yang sama; perbedaannya hanya layout dan cara menampilkan komponen.
+
+## Delapan menu utama
+
+1. Dashboard
+2. Invoice & Kwitansi
+3. Menu & HPP
+4. Bahan & Stok
+5. Pengeluaran
+6. Kas & Laporan
+7. Campaign & Diskon
+8. Mitra
+
+`Mitra` pada frontend berarti customer/pelanggan. `Supplier` bukan nama lain Mitra; Supplier adalah tempat atau organisasi sumber pembelian/pengeluaran.
+
 ## Routing dan health check
 
 Routing dasar menggunakan React Router. Halaman `/` adalah halaman awal dan `/health` memastikan aplikasi React dapat dijalankan.
@@ -13,6 +32,10 @@ Routing dasar menggunakan React Router. Halaman `/` adalah halaman awal dan `/he
 ## Integrasi API
 
 Base URL backend dibaca dari `VITE_API_BASE_URL`. Frontend hanya berkomunikasi dengan backend melalui API, bukan langsung ke database. Setiap fitur wajib menangani loading, success, empty state, dan error state.
+
+- Endpoint bisnis mengikuti `/api/v1`; endpoint Agent mengikuti pengecualian `/api/agent/drafts`.
+- Frontend menggunakan Clerk session/token dan tidak memanggil endpoint refresh token backend.
+- Halaman Mitra menggunakan data customer; halaman Pengeluaran menggunakan data supplier.
 
 ## Cara menjalankan
 

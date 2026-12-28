@@ -13,7 +13,7 @@ Database utama adalah Neon PostgreSQL. Backend Rust mengakses database melalui c
 | `roles`, `permissions` | Hak akses |
 | `cash_accounts` | Kas Tunai dan Bank Demo |
 | `cash_movements` | Mutasi masuk/keluar yang sudah disetujui |
-| `customers`, `suppliers` | Mitra transaksi |
+| `partners` | Entitas pihak luar dengan role `customer`, `supplier`, atau `both` |
 | `ingredients` | Bahan, satuan, dan status aktif |
 | `ingredient_price_history` | Riwayat harga beli |
 | `hpp_bases` | Versi dasar HPP yang disetujui |
@@ -26,6 +26,16 @@ Database utama adalah Neon PostgreSQL. Backend Rust mengakses database melalui c
 | `csv_imports` | Riwayat import dan hasil validasi |
 | `voa_threads`, `voa_messages`, `approval_drafts` | Percakapan AI dan draft approval |
 | `audit_logs` | Jejak perubahan read-only |
+
+## Istilah Mitra dan Supplier
+
+Database memakai satu tabel `partners`, tetapi produk membedakan penggunaannya:
+
+- `customer`: Mitra/Pelanggan yang menerima invoice atau membeli produk.
+- `supplier`: tempat atau organisasi sumber pembelian/pengeluaran.
+- `both`: entitas yang dapat berperan sebagai customer dan supplier.
+
+Di frontend, label `Mitra` tidak menggantikan `Supplier`. Invoice memakai `customer_id`, sedangkan purchase/expense dapat memakai `supplier_id`; keduanya direferensikan ke `partners` dan divalidasi berdasarkan role.
 
 ## Aturan integritas
 

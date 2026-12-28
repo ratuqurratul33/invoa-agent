@@ -12,7 +12,7 @@ pages/components
 hooks/stores
         ↓
 services/api-client
-        ↓ HTTP + JWT
+        ↓ HTTP + Clerk JWT RS256
 Rust Axum API
 ```
 
@@ -20,7 +20,8 @@ Rust Axum API
 
 - Base URL dibaca dari `VITE_API_BASE_URL`.
 - Satu API client menangani header, JSON parsing, timeout, dan mapping error.
-- JWT tidak ditulis ke source code atau URL.
+- Clerk session/token dikelola oleh Clerk; JWT tidak ditulis ke source code atau URL.
+- Frontend tidak memanggil endpoint refresh token backend.
 - Request yang mengubah data memakai `Idempotency-Key`.
 - Tombol `Simpan`, `Bayar`, `Terbitkan`, dan `Konfirmasi` langsung disabled saat request berjalan.
 
