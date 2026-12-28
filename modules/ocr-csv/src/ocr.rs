@@ -165,6 +165,8 @@ impl ReceiptExtractor for SyntheticSvgReceiptExtractor {
     }
 }
 
+pub const MAX_RECEIPT_BYTES: usize = 5 * 1024 * 1024;
+
 /// Converts receipt bytes into an editable purchase draft without mutating cash or stock.
 pub fn extract_purchase_draft(
     draft_id: impl Into<String>,
@@ -178,7 +180,15 @@ pub fn extract_purchase_draft(
             "Berkas bon tidak boleh kosong.",
         ));
     }
-    let extraction = extractor.extract(bytes)?;
+    if bytes.len() > MAX_RECEIPT_BYTES {
+        return Err(OcrCsvError::new(
+            ErrorCode::InvalidInput,
+            "Ukuran bon melebihi 5 MiB.",
+        ));
+    }
+    let extraction = extractor
+        .extract(bytes)
+        .map_err(|_| OcrCsvError::ocr_unavailable("provider"))?;
     build_draft_from_extraction(draft_id.into(), extraction, ctx)
 }
 
@@ -709,15 +719,12 @@ pub fn confirm_ocr_purchase(
     if draft.profile_id != session_profile_id {
         return Err(OcrCsvError::forbidden_profile());
     }
-    let key = idempotency_key.trim();
-    if key.is_empty() || key.len() > 128 || has_unsafe_chars(key) {
-        return Err(OcrCsvError::new(
-            ErrorCode::InvalidInput,
-            "Idempotency-Key tidak valid.",
-        ));
-    }
+    let key = idempotency_key;
+    crate::error::validate_idempotency_key(key)?;
     if let Some(previous) = sink.find_idempotent_purchase(session_profile_id, key) {
-        if previous.id != draft.id || previous.version != expected_version {
+        let mut expected = draft.clone();
+        expected.status = DraftStatus::Approved;
+        if previous != expected || previous.version != expected_version {
             return Err(OcrCsvError::new(
                 ErrorCode::DuplicateRequest,
                 "Idempotency-Key sudah dipakai untuk draft atau versi lain.",

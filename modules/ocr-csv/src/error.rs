@@ -48,10 +48,10 @@ impl OcrCsvError {
         )
     }
 
-    pub fn ocr_unavailable(reason: impl Into<String>) -> Self {
+    pub fn ocr_unavailable(_reason: impl Into<String>) -> Self {
         Self::new(
             ErrorCode::OcrUnavailable,
-            format!("Layanan OCR sedang tidak tersedia ({}).", reason.into()),
+            "Layanan OCR sedang tidak tersedia.",
         )
         .with_hint("Coba unggah ulang sebentar lagi atau masukkan pembelian lewat form manual.")
     }
@@ -126,6 +126,16 @@ pub fn validate_iso_date(raw: &str) -> Result<(), OcrCsvError> {
         return Err(OcrCsvError::new(
             ErrorCode::InvalidInput,
             format!("Tanggal '{s}' tidak ada di kalender."),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_idempotency_key(key: &str) -> Result<(), OcrCsvError> {
+    if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(OcrCsvError::new(
+            ErrorCode::InvalidInput,
+            "Idempotency-Key tidak valid.",
         ));
     }
     Ok(())

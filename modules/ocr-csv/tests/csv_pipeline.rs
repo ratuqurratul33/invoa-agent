@@ -816,3 +816,112 @@ fn enforces_review_regressions_category_invoice_math_decimal_price_and_empty_bat
     .unwrap_err();
     assert_eq!(err_field.code, ErrorCode::InvalidInput);
 }
+
+#[test]
+fn missing_columns_allow_manual_correction_without_panicking() {
+    let ctx = mochi_hipud_context();
+    let preview = preview_csv_import(
+        "customers",
+        "customers.csv",
+        "Pelanggan\nMira",
+        CsvDataset::Customer,
+        &ctx,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(preview.summary.valid, 1);
+    assert_eq!(preview.mapping["Telepon"], None);
+    let unknown = preview_csv_import(
+        "unknown",
+        "file.csv",
+        "Contact\nMira",
+        CsvDataset::Customer,
+        &ctx,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(unknown.summary.error, 1);
+}
+
+#[test]
+fn mapper_never_receives_private_cells_or_free_form_headers() {
+    struct Mapper;
+    impl ColumnMappingSuggester for Mapper {
+        fn suggest(
+            &self,
+            _: CsvDataset,
+            headers: &[String],
+            sample: &[Vec<String>],
+        ) -> Result<HashMap<String, usize>, OcrCsvError> {
+            assert!(sample.is_empty());
+            assert_eq!(headers, ["Pelanggan", "column_2"]);
+            Ok(HashMap::from([
+                ("Pelanggan".to_owned(), 0),
+                ("Telepon".to_owned(), 1),
+            ]))
+        }
+    }
+    let ctx = mochi_hipud_context();
+    let preview = preview_csv_import(
+        "contacts",
+        "demo.csv",
+        "Pelanggan,private@example.test\nMira,081200000111",
+        CsvDataset::Customer,
+        &ctx,
+        CsvPreviewOptions {
+            ai_suggester: Some(&Mapper),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(preview.rows[0].values["Telepon"], "081200000111");
+}
+
+#[test]
+fn extra_cells_and_oversized_csv_are_rejected_before_mapping() {
+    let ctx = mochi_hipud_context();
+    for text in [
+        "Pelanggan,Telepon\nMira,123,extra".to_owned(),
+        format!("Pelanggan,Telepon\nMira,{}", "1".repeat(1_048_576)),
+    ] {
+        assert_eq!(
+            preview_csv_import(
+                "contacts",
+                "demo.csv",
+                &text,
+                CsvDataset::Customer,
+                &ctx,
+                Default::default()
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidInput
+        );
+    }
+}
+
+#[test]
+fn preview_requires_columns_needed_for_persistence() {
+    for (dataset, text) in [
+        (CsvDataset::Expense, "Biaya,Total\nGas,5000"),
+        (
+            CsvDataset::Recipe,
+            "Menu,Porsi,Bahan,Jumlah,Satuan\nBaru,1,Gula Pasir,10,g",
+        ),
+        (
+            CsvDataset::Invoice,
+            "Nomor,Pelanggan,Item,Total,Status\nA-1,Bu Sari,Mochi,10000,Lunas",
+        ),
+    ] {
+        let preview = preview_csv_import(
+            "missing",
+            "missing.csv",
+            text,
+            dataset,
+            &mochi_hipud_context(),
+            Default::default(),
+        )
+        .unwrap();
+        assert_eq!(preview.summary.error, 1, "{dataset:?}");
+    }
+}

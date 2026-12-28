@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+pub const MAX_CSV_BYTES: usize = 1024 * 1024;
 pub const MAX_CSV_ROWS: usize = 100;
 pub const MAX_CSV_COLUMNS: usize = 24;
 
@@ -174,9 +175,18 @@ fn required_fields(dataset: CsvDataset) -> &'static [&'static str] {
     match dataset {
         CsvDataset::Customer => &["Pelanggan"],
         CsvDataset::Material => &["Bahan", "Satuan", "Harga dasar"],
-        CsvDataset::Recipe => &["Menu", "Porsi", "Bahan", "Jumlah", "Satuan"],
-        CsvDataset::Invoice => &["Nomor", "Pelanggan", "Item", "Total", "Status"],
-        CsvDataset::Expense => &["Biaya", "Total"],
+        CsvDataset::Recipe => &["Menu", "Porsi", "Harga jual", "Bahan", "Jumlah", "Satuan"],
+        CsvDataset::Invoice => &[
+            "Nomor",
+            "Pelanggan",
+            "Tanggal",
+            "Item",
+            "Jumlah",
+            "Harga",
+            "Total",
+            "Status",
+        ],
+        CsvDataset::Expense => &["Biaya", "Tanggal", "Total"],
     }
 }
 
@@ -243,10 +253,7 @@ pub fn suggest_local_mapping(
             .enumerate()
             .filter_map(|(idx, h)| candidates.contains(&normalize_key(h)).then_some(idx))
             .collect();
-        result.insert(
-            field.to_string(),
-            (matches.len() == 1).then_some(matches[0]),
-        );
+        result.insert(field.to_string(), (matches.len() == 1).then(|| matches[0]));
     }
     result
 }
@@ -267,7 +274,13 @@ pub fn preview_csv_import(
             "Nama berkas CSV mengandung karakter tidak diizinkan.",
         ));
     }
-    let max_rows = options.max_rows.unwrap_or(MAX_CSV_ROWS);
+    if text.len() > MAX_CSV_BYTES {
+        return Err(OcrCsvError::new(
+            ErrorCode::InvalidInput,
+            "Ukuran CSV melebihi 1 MiB.",
+        ));
+    }
+    let max_rows = options.max_rows.unwrap_or(MAX_CSV_ROWS).min(MAX_CSV_ROWS);
     let cleaned = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     if cleaned.trim().is_empty() {
         return Err(OcrCsvError::new(
@@ -316,6 +329,12 @@ pub fn preview_csv_import(
                 format!("Baris CSV tidak valid: {e}"),
             )
         })?;
+        if record.len() > headers.len() {
+            return Err(OcrCsvError::new(
+                ErrorCode::InvalidInput,
+                "Baris memiliki kolom tambahan. Periksa pemisah dan tanda kutip CSV.",
+            ));
+        }
         let cells: Vec<String> = record.iter().map(|c| c.trim().to_string()).collect();
         if cells.iter().all(String::is_empty) {
             continue;
@@ -335,9 +354,25 @@ pub fn preview_csv_import(
         ));
     }
 
-    let sample_rows: Vec<Vec<String>> = raw_rows.iter().take(3).cloned().collect();
+    // Headers can contain customer data too. Only disclose canonical field names.
+    let safe_headers: Vec<String> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let key = normalize_key(h);
+            dataset_fields(dataset)
+                .iter()
+                .copied()
+                .find(|field| {
+                    normalize_key(field) == key
+                        || field_aliases(field).iter().any(|a| normalize_key(a) == key)
+                })
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("column_{}", i + 1))
+        })
+        .collect();
     let (mapping, mapping_source) = match options.ai_suggester {
-        Some(suggester) => match suggester.suggest(dataset, &headers, &sample_rows) {
+        Some(suggester) => match suggester.suggest(dataset, &safe_headers, &[]) {
             Ok(ai_map) => {
                 let mut normalized = HashMap::new();
                 let mut used_cols = HashSet::new();
@@ -538,13 +573,8 @@ pub fn confirm_csv_import(
     if preview.profile_id != session_profile_id {
         return Err(OcrCsvError::forbidden_profile());
     }
-    let key = idempotency_key.trim();
-    if key.is_empty() || key.len() > 128 || has_unsafe_chars(key) {
-        return Err(OcrCsvError::new(
-            ErrorCode::InvalidInput,
-            "Idempotency-Key tidak valid.",
-        ));
-    }
+    let key = idempotency_key;
+    crate::error::validate_idempotency_key(key)?;
     if let Some(previous) = sink.find_idempotent_import(session_profile_id, key) {
         if previous.batch_id != preview.batch_id {
             return Err(OcrCsvError::new(

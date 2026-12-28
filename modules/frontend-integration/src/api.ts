@@ -12,6 +12,7 @@ const messages = {
   DUPLICATE_REQUEST: "Periksa transaksi yang sudah tersimpan.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",
   INVALID_INPUT: "Periksa data yang dikirim.",
+  MODEL_UNAVAILABLE: "Agen tidak tersedia. Gunakan formulir manual.",
   INVALID_RESPONSE: "Respons server tidak sesuai. Periksa status transaksi.",
   NETWORK: "Koneksi terputus. Periksa status transaksi sebelum mencoba lagi.",
   RATE_LIMITED: "Tunggu sebentar sebelum mencoba lagi.",
@@ -20,22 +21,37 @@ const messages = {
 
 export class ApiFailure extends Error {
   readonly code: keyof typeof messages;
-  constructor(code: keyof typeof messages) {
+  readonly requestId?: string;
+  constructor(code: keyof typeof messages, requestId?: string) {
     super(messages[code]);
+    this.requestId = requestId;
     this.code = code;
   }
 }
 
+const aliases = new Map<string, keyof typeof messages>([
+  ["AUTH_INVALID", "UNAUTHENTICATED"],
+  ["AUTH_EXPIRED", "UNAUTHENTICATED"],
+  ["FORBIDDEN", "FORBIDDEN_PROFILE"],
+  ["VALIDATION_ERROR", "INVALID_INPUT"],
+  ["STALE_DATA", "CONFLICT_VERSION"],
+  ["PLAN_EXPIRED", "CONFLICT_VERSION"],
+  ["INSUFFICIENT_CASH", "INSUFFICIENT_BALANCE"],
+  ["AI_UNAVAILABLE", "MODEL_UNAVAILABLE"],
+]);
+
 async function failure(response: Response) {
-  if (response.status === 401) return new ApiFailure("UNAUTHENTICATED");
-  if (response.status === 403) return new ApiFailure("FORBIDDEN_PROFILE");
   const body = await response.json().catch(() => null);
-  const code = body?.code;
-  return new ApiFailure(
+  const id = body?.request_id;
+  const requestId = typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(id) ? id : undefined;
+  if (response.status === 401) return new ApiFailure("UNAUTHENTICATED", requestId);
+  if (response.status === 403) return new ApiFailure("FORBIDDEN_PROFILE", requestId);
+  const code = body?.errors?.[0]?.code ?? body?.code;
+  const normalized =
     typeof code === "string" && Object.hasOwn(messages, code)
       ? (code as keyof typeof messages)
-      : "INTERNAL_ERROR",
-  );
+      : (aliases.get(code) ?? "INTERNAL_ERROR");
+  return new ApiFailure(normalized, requestId);
 }
 
 export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {

@@ -128,3 +128,50 @@ test("a denied session cannot be retried from the panel", async () => {
   assert.equal(attempts, 1);
   assert.equal(panel.read().error.recoverable, false);
 });
+
+test("panel keeps actionable errors, never retries denied or rejected operations", async () => {
+  for (const [code, recoverable] of [
+    ["FORBIDDEN_PROFILE", false],
+    ["INSUFFICIENT_BALANCE", false],
+    ["RATE_LIMITED", true],
+    ["MODEL_UNAVAILABLE", true],
+  ]) {
+    let tries = 0;
+    const panel = createPanel(
+      client({
+        createDraft: async () => {
+          tries++;
+          throw {
+            envelope: {
+              code,
+              hint: "internal details",
+              recoverable: true,
+              message: "internal details",
+            },
+          };
+        },
+      }),
+      async () => assert.fail(),
+    );
+    await panel.start("stok");
+    const { error } = panel.read();
+    assert.equal(error.code, code);
+    assert.equal(error.hint, undefined);
+    assert.equal(error.recoverable, recoverable);
+    assert.doesNotMatch(error.message, /internal details/);
+    await panel.onRetry();
+    assert.equal(tries, recoverable ? 2 : 1);
+  }
+});
+
+test("an invalid response cannot enter approval or send another mutation", async () => {
+  for (const bad of [
+    { kind: "clarify", question: "?", candidates: [{}] },
+    { kind: "answer", answer: 42 },
+    { kind: "draft", draft: { ...draft, impact: null } },
+  ]) {
+    const panel = createPanel(client({ createDraft: async () => bad }), async () => assert.fail());
+    await panel.start("cek");
+    assert.equal(panel.read().kind, "error");
+  }
+});

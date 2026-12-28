@@ -69,3 +69,30 @@ test("upload preserves browser multipart boundary, errors are safe, PDF must be 
   ).pdf("/pdf");
   assert.equal(pdf.type, "application/pdf");
 });
+
+test("business errors map documented codes and keep only a safe request id", async () => {
+  for (const [raw, code] of [
+    ["STALE_DATA", "CONFLICT_VERSION"],
+    ["INSUFFICIENT_CASH", "INSUFFICIENT_BALANCE"],
+    ["AI_UNAVAILABLE", "MODEL_UNAVAILABLE"],
+    ["unknown", "INTERNAL_ERROR"],
+  ]) {
+    const client = api(async () =>
+      Response.json(
+        { errors: [{ code: raw, detail: "internal" }], request_id: "req_123" },
+        { status: 409 },
+      ),
+    );
+    await assert.rejects(
+      client.read("/example", number),
+      (e) => e.code === code && e.requestId === "req_123" && !e.message.includes("internal"),
+    );
+  }
+  const denied = api(async () =>
+    Response.json({ code: "STALE_DATA", request_id: "unsafe string" }, { status: 403 }),
+  );
+  await assert.rejects(denied.read("/example", number), {
+    code: "FORBIDDEN_PROFILE",
+    requestId: undefined,
+  });
+});

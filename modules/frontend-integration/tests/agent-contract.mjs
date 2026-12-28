@@ -52,3 +52,25 @@ test("PR #17 client sends the reviewed version and refreshes #9 only on approval
     ],
   ]);
 });
+
+for (const response of [
+  { kind: "draft", draft },
+  { kind: "clarify", question: "Pilih bahan", candidates: [{ id: "gula", label: "Gula" }] },
+  { kind: "answer", answer: "Stok 5 kg", sources: ["Gudang"], steps: [] },
+]) {
+  test("PR #17 tagged response: " + response.kind, async () => {
+    const panel = createPanel(
+      createAgentClient({
+        baseUrl: "https://example.test",
+        getToken: async () => "test",
+        fetchImpl: async () => Response.json(response),
+      }),
+      async () => assert.fail("no writes during preview"),
+    );
+    await panel.start("stok gula");
+    const state = panel.read();
+    if (response.kind === "answer") assert.deepEqual(state, response);
+    if (response.kind === "clarify") assert.deepEqual(state, { ...response, kind: "clarifying" });
+    if (response.kind === "draft") assert.deepEqual(state, { kind: "awaiting_approval", draft });
+  });
+}

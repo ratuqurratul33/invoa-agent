@@ -25,6 +25,7 @@ fn database() -> Client {
     .unwrap();
     for file in [
         "migrations/0001_initial_schema.sql",
+        "migrations/0002_confirmation_replay.sql",
         "seed/0001_mochi_hipud_seed.sql",
     ] {
         let dir = std::env::var("DATA_HPP").unwrap_or_else(|_| "../data-hpp".into());
@@ -411,5 +412,59 @@ fn historical_invoice_groups_lines_without_payment() {
             row.get::<_, i64>(2)
         ),
         (25000, 2, 0)
+    );
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL"]
+fn ocr_audit_minimizes_data_and_replays_only_matching_input() {
+    let mut db = database();
+    let mut store = PostgresImportStore::new(&mut db, PROFILE, OWNER, CASH);
+    let draft = extract_purchase_draft(
+        "privacy",
+        include_bytes!("fixtures/bon-gula-10kg.svg"),
+        &store.context().unwrap(),
+        &SyntheticSvgReceiptExtractor,
+    )
+    .unwrap();
+    for invalid in ["", " bad", "bad\nkey", "key\t"] {
+        assert_eq!(
+            store.confirm_purchase(&draft, 1, invalid).unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+    }
+    let approved = store.confirm_purchase(&draft, 1, "confirmed").unwrap();
+    let mut altered = draft.clone();
+    altered.total_price_rp += 1;
+    assert_eq!(
+        store
+            .confirm_purchase(&altered, 1, "confirmed")
+            .unwrap_err()
+            .code,
+        ErrorCode::DuplicateRequest
+    );
+    assert_eq!(
+        store
+            .confirm_purchase(&draft, 1, "confirmed")
+            .unwrap()
+            .draft,
+        approved.draft
+    );
+    let audit: serde_json::Value = db
+        .query_one(
+            "SELECT after_json FROM audit_logs WHERE trace_id='confirmed'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(audit["draft"].get("raw_extraction").is_none());
+    // Legacy audit rows stored the complete draft.
+    db.execute("UPDATE audit_logs SET after_json=jsonb_set(after_json,'{draft}',$1) WHERE trace_id='confirmed'",&[&serde_json::json!(approved.draft)]).unwrap();
+    let mut store = PostgresImportStore::new(&mut db, PROFILE, OWNER, CASH);
+    assert!(
+        store
+            .confirm_purchase(&draft, 1, "confirmed")
+            .unwrap()
+            .replayed
     );
 }

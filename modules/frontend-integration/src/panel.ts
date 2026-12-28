@@ -1,3 +1,9 @@
+import type {
+  AgentDraftResponse,
+  ApiErrorEnvelope,
+  ErrorCode,
+  PanelState,
+} from "../../agent-security/web/src/types.ts";
 import type { Change } from "./data.ts";
 
 const actions = {
@@ -20,9 +26,11 @@ type Draft = {
 };
 type Patch = { quantity?: number; amount_rp?: number; note?: string };
 
-// Structural subset of PR #17 so the host can supply createAgentClient directly.
+type Answer = Extract<AgentDraftResponse, { kind: "answer" }>;
+type Clarify = Extract<AgentDraftResponse, { kind: "clarify" }>;
+type Creation<D> = D | { kind: "draft"; draft: D } | Clarify | Answer;
 type Client<D extends Draft> = {
-  createDraft(prompt: string): Promise<D>;
+  createDraft(prompt: string): Promise<Creation<D>>;
   reviseDraft(id: string, version: number, patch: Patch): Promise<D>;
   approveDraft(draft: D): Promise<{ message: string; draft: D }>;
   cancelDraft(draft: D): Promise<{ message: string }>;
@@ -33,10 +41,8 @@ type State<D> =
   | { kind: "awaiting_approval" | "saving"; draft: D }
   | { kind: "success" | "expired"; message: string; draft: D }
   | { kind: "cancelled"; message: string }
-  | {
-      kind: "error";
-      error: { code: "INTERNAL_ERROR" | "UNAUTHENTICATED"; message: string; recoverable: boolean };
-    };
+  | Answer
+  | Extract<PanelState, { kind: "clarifying" | "error" }>;
 
 // The PR #17 client casts remote JSON to DraftPlan. Check what ApprovalPanel renders.
 function renderable(draft: Draft) {
@@ -54,6 +60,32 @@ function renderable(draft: Draft) {
     Array.isArray(draft.steps) &&
     draft.steps.every((step) => typeof step?.label === "string")
   );
+}
+
+const descriptions: Record<ErrorCode, string> = {
+  UNAUTHENTICATED: "Sesi berakhir. Masuk kembali.",
+  FORBIDDEN_PROFILE: "Anda tidak memiliki akses ke profil ini.",
+  INVALID_INPUT: "Periksa data dan buat ulang draf.",
+  RATE_LIMITED: "Tunggu sebentar sebelum mencoba lagi.",
+  AMBIGUOUS_ENTITY: "Sebutkan nama yang lebih spesifik.",
+  NOT_FOUND: "Data tidak ditemukan. Muat ulang daftar.",
+  CONFLICT_VERSION: "Data berubah. Buat pratinjau baru.",
+  DUPLICATE_REQUEST: "Periksa transaksi yang sudah tersimpan.",
+  INSUFFICIENT_BALANCE: "Saldo tidak mencukupi. Periksa tempat kas.",
+  MODEL_UNAVAILABLE: "Agen tidak tersedia. Gunakan formulir manual.",
+  INTERNAL_ERROR: "Periksa status draf sebelum mencoba lagi.",
+};
+
+function panelError(error: unknown): ApiErrorEnvelope {
+  const env = (error as { envelope?: Partial<ApiErrorEnvelope> } | null)?.envelope;
+  const code =
+    typeof env?.code === "string" && Object.hasOwn(descriptions, env.code)
+      ? env.code
+      : "INTERNAL_ERROR";
+  const recoverable =
+    env?.recoverable !== false &&
+    ["RATE_LIMITED", "MODEL_UNAVAILABLE", "INTERNAL_ERROR"].includes(code);
+  return { code, message: descriptions[code], recoverable };
 }
 
 export function createPanel<D extends Draft>(
@@ -102,7 +134,8 @@ export function createPanel<D extends Draft>(
       next = await task();
     } catch (error) {
       if (disposed) return;
-      const code = (error as { envelope?: { code?: string } } | null)?.envelope?.code;
+      const failure = panelError(error);
+      const { code } = failure;
       if (code === "CONFLICT_VERSION" && draft) {
         retry = () => start(prompt);
         publish({
@@ -112,18 +145,8 @@ export function createPanel<D extends Draft>(
         });
         return;
       }
-      const denied = code === "UNAUTHENTICATED" || code === "FORBIDDEN_PROFILE";
-      if (!denied) retry = () => run(task, draft, saving);
-      publish({
-        kind: "error",
-        error: {
-          code: denied ? "UNAUTHENTICATED" : "INTERNAL_ERROR",
-          message: denied
-            ? "Periksa sesi dan akses profil."
-            : "Periksa status draft sebelum mencoba lagi.",
-          recoverable: !denied,
-        },
-      });
+      if (failure.recoverable) retry = () => run(task, draft, saving);
+      publish({ kind: "error", error: failure });
       return;
     }
     if (disposed) return;
@@ -132,11 +155,60 @@ export function createPanel<D extends Draft>(
     if (next.kind === "success") await refresh(actions[next.draft.action]);
   }
 
+  function creation(result: Creation<D>): State<D> {
+    // The published 200 example predates tagged responses.
+    if (!("kind" in result)) return preview(result);
+    switch (result.kind) {
+      case "draft":
+        return preview(result.draft);
+      case "clarify": {
+        const { question, candidates } = result;
+        if (
+          typeof question !== "string" ||
+          !question.trim() ||
+          !Array.isArray(candidates) ||
+          !candidates.length ||
+          !candidates.every(
+            (c) =>
+              typeof c?.id === "string" &&
+              c.id.trim() &&
+              typeof c.label === "string" &&
+              c.label.trim() &&
+              (c.meta === undefined || typeof c.meta === "string"),
+          )
+        )
+          break;
+        return { kind: "clarifying", question, candidates };
+      }
+      case "answer": {
+        const { answer, sources, steps } = result;
+        if (
+          typeof answer !== "string" ||
+          !answer.trim() ||
+          (sources !== undefined &&
+            (!Array.isArray(sources) || !sources.every((v) => typeof v === "string"))) ||
+          (steps !== undefined &&
+            (!Array.isArray(steps) ||
+              !steps.every(
+                (step) =>
+                  typeof step?.label === "string" &&
+                  typeof step.tool === "string" &&
+                  typeof step.source === "string" &&
+                  ["done", "error"].includes(step.status),
+              )))
+        )
+          break;
+        return { kind: "answer", answer, ...(sources && { sources }), ...(steps && { steps }) };
+      }
+    }
+    throw new Error("Invalid agent response");
+  }
+
   async function start(text: string) {
     if (!text.trim() || disposed || ["loading", "saving", "awaiting_approval"].includes(state.kind))
       return;
     prompt = text;
-    return run(async () => preview(await client.createDraft(text)));
+    return run(async () => creation(await client.createDraft(text)));
   }
 
   return {

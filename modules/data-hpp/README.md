@@ -42,12 +42,18 @@ neon deploy
 
 Salin `modules/data-hpp/.env.example` menjadi `.env.local` di root repo (atau `.env` di `modules/data-hpp/`), lalu isi connection string PostgreSQL dan kredensial S3-compatible Neon Object Storage. Jangan pernah commit file `.env` atau `.env.local` ke Git.
 
+## Pengamanan data demo
+
+Gunakan database demo terpisah. Cocokkan contoh target reset dengan keluaran `db:check` dan pastikan cadangan bisa dipulihkan. Runner menolak profil selain `profile_mochi_hipud_demo` untuk seed, reset dan verifikasi. Perintah `db:verify` hanya membaca kondisi awal demo. Jalankan seed secara terpisah. Jangan menyalin langkah reset ke prosedur produksi.
+
+Runner menerapkan semua migrasi tertunda dalam satu transaksi dengan advisory lock dan batas tunggu kunci 15 detik. Migrasi `0002_confirmation_replay.sql` menambah indeks parsial untuk pencarian konfirmasi yang berhasil. Lihat [panduan rilis](../../docs/raka-readiness.md) untuk uji migrasi dan pemulihan.
+
 ## Perintah Root Repo
 
 Jalankan dari root repo (`readme_INVOA/`), tanpa perlu menginstal `psql`:
 
 ```powershell
-npm install
+npm ci
 npm run build
 npm run db:check
 npm run db:migrate
@@ -55,7 +61,7 @@ npm run db:seed
 npm run db:verify
 
 # Uji reset profil demo lalu seed ulang:
-npm run db:reset
+npm run db:reset -- --confirm-reset "127.0.0.1:5432/invoa_demo"
 npm run db:seed
 npm run db:verify
 

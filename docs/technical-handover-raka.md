@@ -1,5 +1,7 @@
 # INVOA Agent · Serah terima teknis Raka
 
+> [Pembaruan modul dan pemeriksaan rilis](raka-readiness.md) mencakup integrasi agen, migrasi 0002, verifikasi baca-saja dan batas unggahan. Bagian berikut mencatat kondisi awal.
+
 **Acuan** [main pada 4143661](https://github.com/ratuqurratul33/readme_INVOA/tree/4143661), 27 Desember 2026. Studi kasus menggunakan data sintetis Mochi Hipud. Dokumen ini mencatat implementasi setelah penggabungan PR #17–#21 dan keputusan yang masih perlu disepakati bersama Ratu.
 
 | Kebutuhan pembaca | Buka |
@@ -172,7 +174,7 @@ Untuk tes silang, masuk ke `modules/frontend-integration` dan jalankan `npm run 
 2. Jalankan `npm run db:migrate`. Runner mencatat versi dalam `schema_migrations` dan melakukan rollback bila migrasi gagal. Tambahkan migrasi bernomor baru untuk perubahan selanjutnya.
 3. Jalankan `npm run db:seed` lalu `npm run db:verify` sebelum menjalankan transaksi demo. Pemeriksaan mengharapkan kondisi awal. Setelah transaksi berjalan, bandingkan hasil dengan skenario terkait.
 4. Untuk pengujian Rust terisolasi, atur `TEST_DB` dan `DATA_HPP`, lalu jalankan `cargo test --locked --manifest-path modules/ocr-csv/Cargo.toml --features postgres --test postgres -- --ignored`. Setiap kasus membuat skema terpisah. Buang database sementara setelah pengujian.
-5. **Reset menghapus data.** [SQL reset](../modules/data-hpp/seed/reset_mochi_hipud.sql) menyebut profil `profile_mochi_hipud_demo` dan pengguna `user_owner_mochi` secara literal. Mengganti `DEMO_PROFILE_ID` tidak mengubah sasaran SQL. Jika perlu memulihkan demo yang memang boleh dibuang, verifikasi target dan cadangan sebelum `npm run db:reset`, kemudian seed dan verifikasi ulang. Pemulihan data pengguna memerlukan backup tersendiri.
+5. **Reset menghapus data.** [SQL reset](../modules/data-hpp/seed/reset_mochi_hipud.sql) menyebut profil `profile_mochi_hipud_demo` dan pengguna `user_owner_mochi` secara literal. Mengganti `DEMO_PROFILE_ID` tidak mengubah sasaran SQL. Jika perlu memulihkan demo yang memang boleh dibuang, verifikasi target dan cadangan sebelum `npm run db:reset -- --confirm-reset host:port/database`, kemudian seed dan verifikasi ulang. Pemulihan data pengguna memerlukan backup tersendiri.
 
 ### Serah terima rilis
 

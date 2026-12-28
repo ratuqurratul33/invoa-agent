@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+
+const run = promisify(execFile);
+const script = fileURLToPath(new URL("../db.mjs", import.meta.url));
+const admin = new URL(process.env.TEST_DB);
+assert.equal(admin.hostname, "127.0.0.1", "Use a disposable loopback PostgreSQL server");
+assert.equal(admin.search, "");
+
+test("migrations, read-only verification, demo reset and replay index", async (t) => {
+  const name = "invoa_test_" + randomUUID().replaceAll("-", "");
+  const root = new pg.Client({ connectionString: admin.href });
+  await root.connect();
+
+  await root.query(`CREATE DATABASE ${name}`);
+  const url = new URL("/" + name, admin);
+  const target = url.hostname + ":" + (url.port || "5432") + url.pathname;
+  const db = new pg.Client({ connectionString: url.href });
+  await db.connect();
+  t.after(async () => {
+    await db.end();
+    try {
+      await root.query(`DROP DATABASE ${name}`);
+    } finally {
+      await root.end();
+    }
+  });
+  const cli = (command, args = [], env = {}) =>
+    run(process.execPath, [script, command, ...args], {
+      env: {
+        ...process.env,
+        DATABASE_URL_UNPOOLED: url.href,
+        DEMO_PROFILE_ID: "profile_mochi_hipud_demo",
+        ...env,
+      },
+    });
+  const count = async () =>
+    Number((await db.query("SELECT count(*) FROM business_profiles")).rows[0].count);
+  await Promise.all([cli("migrate"), cli("migrate")]);
+  await t.test("verification on an empty database cannot populate it", async () => {
+    await assert.rejects(cli("verify"));
+    assert.equal(await count(), 0);
+  });
+  await cli("seed");
+  await cli("seed");
+  await cli("verify");
+  await t.test("refuse reset without exact target or for a different profile", async () => {
+    await assert.rejects(cli("reset"));
+    await assert.rejects(cli("reset", ["--confirm-reset", "wrong"]));
+    await assert.rejects(cli("reset", ["--confirm-reset", target], { DEMO_PROFILE_ID: "another" }));
+    assert.equal(await count(), 1);
+  });
+  await t.test("audit replay index applied exactly once", async () => {
+    const result = await db.query(
+      "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname='idx_audit_confirmation_replay'",
+    );
+    assert.equal(result.rowCount, 1);
+  });
+  await cli("reset", ["--confirm-reset", target]);
+  assert.equal(await count(), 0);
+});
