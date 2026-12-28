@@ -44,7 +44,7 @@ Uji nama bahan ambigu, pertanyaan yang hanya memerlukan jawaban dan perintah yan
 | Invoice & Kwitansi | Terbit, lunas, batal, tunai dan dua PDF | Batas unik SQL dan impor historis | Layanan transaksi, PDF privat dan aturan stok |
 | Kas & Laporan | Saldo tiap rekening cocok dengan mutasi dalam periode yang dipilih | Seed dan pratinjau kas per rekening | Filter, laporan serta rekonsiliasi UI |
 | Campaign & Diskon | Hanya promo yang berlaku diterapkan, diskon dan pajak konsisten | Tabel dan batasan SQL | Mesin aturan di server dan form |
-| Panel agen | Bisa dibuka dari setiap layar, rencana dapat direvisi atau dibatalkan | Panel #17 dan pengendali #21 | Selaraskan respons, pasang di layout dan uji sesi |
+| Panel agen | Bisa dibuka dari setiap layar, rencana dapat direvisi atau dibatalkan | Panel #17, pengendali #21 dan [tes kontrak HTTP simulasi](../modules/frontend-integration/tests/agent-contract.mjs) | Pasang di layout dan uji respons API nyata, sesi serta perpindahan menu |
 
 ## Keputusan untuk rapat sinkronisasi
 
