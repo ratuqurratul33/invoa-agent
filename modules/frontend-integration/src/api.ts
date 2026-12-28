@@ -1,21 +1,21 @@
+import { sharedMessages } from "./messages.ts";
+
 type Decode<T> = (body: unknown) => T;
 export type ApiConfig = {
   baseUrl: string;
   getToken: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 };
 
 const messages = {
+  ...sharedMessages,
   UNAUTHENTICATED: "Sesi berakhir. Silakan masuk kembali.",
-  FORBIDDEN_PROFILE: "Anda tidak memiliki akses ke profil ini.",
-  CONFLICT_VERSION: "Data berubah. Buat pratinjau baru.",
-  DUPLICATE_REQUEST: "Periksa transaksi yang sudah tersimpan.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",
   INVALID_INPUT: "Periksa data yang dikirim.",
-  MODEL_UNAVAILABLE: "Agen tidak tersedia. Gunakan formulir manual.",
   INVALID_RESPONSE: "Respons server tidak sesuai. Periksa status transaksi.",
+  TIMEOUT: "Waktu tunggu habis. Periksa status transaksi sebelum mencoba lagi.",
   NETWORK: "Koneksi terputus. Periksa status transaksi sebelum mencoba lagi.",
-  RATE_LIMITED: "Tunggu sebentar sebelum mencoba lagi.",
   INTERNAL_ERROR: "Permintaan gagal diproses.",
 };
 
@@ -54,7 +54,9 @@ async function failure(response: Response) {
   return new ApiFailure(normalized, requestId);
 }
 
-export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
+export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30000 }: ApiConfig) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
+    throw new ApiFailure("INVALID_INPUT");
   const base = new URL(baseUrl);
   if (
     base.protocol !== "https:" &&
@@ -63,7 +65,12 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
     throw new ApiFailure("INVALID_INPUT");
   }
 
-  async function request(path: string, init: RequestInit, key?: string) {
+  async function request<T>(
+    path: string,
+    init: RequestInit,
+    read: (response: Response) => Promise<T>,
+    key?: string,
+  ) {
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       throw new ApiFailure("INVALID_INPUT");
     }
@@ -77,30 +84,36 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
       if (!/^[\x21-\x7e]{1,128}$/.test(key)) throw new ApiFailure("INVALID_INPUT");
       headers.set("Idempotency-Key", key);
     }
-    let response: Response;
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+    let response: Response | undefined;
     try {
+      signal.throwIfAborted();
       response = await fetchImpl(url.href, {
         ...init,
+        signal,
         headers,
         redirect: "error",
         credentials: "omit",
         cache: "no-store",
       });
+      if (!response.ok) throw await failure(response);
+      return await read(response);
     } catch (error) {
-      if (init.signal?.aborted) throw error;
-      throw new ApiFailure("NETWORK");
+      if (init.signal?.aborted) throw init.signal.reason;
+      if (deadline.aborted) throw new ApiFailure("TIMEOUT");
+      if (error instanceof ApiFailure) throw error;
+      throw new ApiFailure(response ? "INVALID_RESPONSE" : "NETWORK");
     }
-    if (!response.ok) throw await failure(response);
-    return response;
   }
 
-  async function json<T>(path: string, init: RequestInit, decode: Decode<T>, key?: string) {
-    const response = await request(path, init, key);
-    try {
-      return decode(response.status === 204 ? null : await response.json());
-    } catch {
-      throw new ApiFailure("INVALID_RESPONSE");
-    }
+  function json<T>(path: string, init: RequestInit, decode: Decode<T>, key?: string) {
+    return request(
+      path,
+      init,
+      async (response) => decode(response.status === 204 ? null : await response.json()),
+      key,
+    );
   }
 
   return {
@@ -124,15 +137,16 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch }: ApiConfig) {
       return json(path, { method: "POST", body }, decode, `${ref.id}:v${ref.version}`);
     },
     async pdf(path: string, signal?: AbortSignal) {
-      const response = await request(path, { method: "GET", signal });
-      const blob = await response.blob();
-      if (
-        blob.type.split(";")[0] !== "application/pdf" ||
-        (await blob.slice(0, 5).text()) !== "%PDF-"
-      ) {
-        throw new ApiFailure("INVALID_RESPONSE");
-      }
-      return blob;
+      return request(path, { method: "GET", signal }, async (response) => {
+        const blob = await response.blob();
+        if (
+          blob.type.split(";")[0] !== "application/pdf" ||
+          (await blob.slice(0, 5).text()) !== "%PDF-"
+        ) {
+          throw new ApiFailure("INVALID_RESPONSE");
+        }
+        return blob;
+      });
     },
   };
 }

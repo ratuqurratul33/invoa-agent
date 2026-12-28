@@ -46,6 +46,15 @@ test("migrations, read-only verification, demo reset and replay index", async (t
     await assert.rejects(cli("verify"));
     assert.equal(await count(), 0);
   });
+  await t.test("db:check shows the actual port inherited from PGPORT", async () => {
+    const indirect = new URL(url);
+    indirect.port = "";
+    const { stdout } = await cli("check", [], {
+      DATABASE_URL_UNPOOLED: indirect.href,
+      PGPORT: url.port || "5432",
+    });
+    assert.ok(stdout.includes(target));
+  });
   await cli("seed");
   await cli("seed");
   await cli("verify");
@@ -61,6 +70,21 @@ test("migrations, read-only verification, demo reset and replay index", async (t
     );
     assert.equal(result.rowCount, 1);
   });
+  await t.test("seed and reset both require the designated demo owner", async () => {
+    await db.query("UPDATE users SET is_demo=false WHERE id='user_owner_mochi'");
+    await assert.rejects(cli("seed"));
+    await assert.rejects(cli("reset", ["--confirm-reset", target]));
+    assert.equal(await count(), 1);
+    await db.query("UPDATE users SET is_demo=true WHERE id='user_owner_mochi'");
+  });
+  await db.query(
+    "INSERT INTO users(id,email,password_hash,display_name) VALUES ('other','other@example.test','test','Other')",
+  );
+  await db.query(
+    "INSERT INTO business_profiles(id,owner_user_id,name) VALUES ('other_profile','other','Another profile')",
+  );
   await cli("reset", ["--confirm-reset", target]);
-  assert.equal(await count(), 0);
+  assert.deepEqual((await db.query("SELECT id FROM business_profiles")).rows, [
+    { id: "other_profile" },
+  ]);
 });

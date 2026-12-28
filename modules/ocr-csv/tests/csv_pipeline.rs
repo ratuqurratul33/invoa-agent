@@ -462,6 +462,23 @@ fn confirms_all_five_datasets_enforces_br15_idempotency_and_reimport_dedup() {
     assert!(cust_replay.replayed);
     assert_eq!(store.imported_customers.len(), 2);
 
+    for n in 0..3 {
+        let mut changed = cust_preview.clone();
+        match n {
+            0 => changed.version += 1,
+            1 => changed.dataset = CsvDataset::Material,
+            _ => changed.content_fingerprint.push('0'),
+        }
+        let result = confirm_csv_import(
+            &mut store,
+            &changed,
+            &changed.profile_id,
+            changed.version,
+            "idem_cust",
+        );
+        assert_eq!(result.unwrap_err().code, ErrorCode::DuplicateRequest);
+    }
+
     // Re-uploading exact same CSV detects duplicate batch and blocks confirm.
     let cust_reupload = preview_csv_import(
         "b_cust_2",

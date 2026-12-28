@@ -1,5 +1,8 @@
+import { sharedMessages } from "./messages.ts";
 import type {
   AgentDraftResponse,
+  DraftImpact,
+  ToolStep,
   ApiErrorEnvelope,
   ErrorCode,
   PanelState,
@@ -18,8 +21,10 @@ type Draft = {
   version: number;
   status: string;
   action: keyof typeof actions;
-  impact: { cash_before_rp: number; cash_after_rp: number };
-  steps: { label: string }[];
+  impact: Partial<DraftImpact> & Pick<DraftImpact, "cash_before_rp" | "cash_after_rp">;
+  steps: ToolStep[];
+  unit?: string;
+  quantity?: number;
   title: string;
   summary: string;
   amount_rp: number;
@@ -44,39 +49,63 @@ type State<D> =
   | Answer
   | Extract<PanelState, { kind: "clarifying" | "error" }>;
 
+function validSteps(steps: ToolStep[]) {
+  return (
+    Array.isArray(steps) &&
+    steps.every(
+      (step) =>
+        typeof step?.label === "string" &&
+        typeof step.tool === "string" &&
+        typeof step.source === "string" &&
+        (step.status === "done" || step.status === "error"),
+    )
+  );
+}
+
 // The PR #17 client casts remote JSON to DraftPlan. Check what ApprovalPanel renders.
 function renderable(draft: Draft) {
   return (
     typeof draft?.id === "string" &&
-    draft.id.trim().length > 0 &&
+    /^[\x21-\x7e]{1,128}$/.test(`${draft.id}:v${draft.version}`) &&
+    draft.id.length > 0 &&
     Number.isSafeInteger(draft.version) &&
     draft.version > 0 &&
     Object.hasOwn(actions, draft.action) &&
     typeof draft.title === "string" &&
     typeof draft.summary === "string" &&
     Number.isSafeInteger(draft.amount_rp) &&
+    draft.amount_rp > 0 &&
+    (draft.quantity === undefined || (Number.isFinite(draft.quantity) && draft.quantity > 0)) &&
+    (draft.unit === undefined || typeof draft.unit === "string") &&
     Number.isSafeInteger(draft.impact?.cash_before_rp) &&
     Number.isSafeInteger(draft.impact?.cash_after_rp) &&
-    Array.isArray(draft.steps) &&
-    draft.steps.every((step) => typeof step?.label === "string")
+    (draft.impact.stock_unit === undefined || typeof draft.impact.stock_unit === "string") &&
+    (draft.impact.requires_separate_hpp_approval === undefined ||
+      typeof draft.impact.requires_separate_hpp_approval === "boolean") &&
+    [
+      draft.impact.stock_before_base,
+      draft.impact.stock_after_base,
+      draft.impact.active_food_cost_pct,
+      draft.impact.simulated_food_cost_pct,
+    ].every((n) => n === undefined || Number.isFinite(n)) &&
+    [draft.impact.active_hpp_rp, draft.impact.simulated_hpp_rp].every(
+      (n) => n === undefined || Number.isSafeInteger(n),
+    ) &&
+    validSteps(draft.steps)
   );
 }
 
 const descriptions: Record<ErrorCode, string> = {
+  ...sharedMessages,
   UNAUTHENTICATED: "Sesi berakhir. Masuk kembali.",
-  FORBIDDEN_PROFILE: "Anda tidak memiliki akses ke profil ini.",
   INVALID_INPUT: "Periksa data dan buat ulang draf.",
-  RATE_LIMITED: "Tunggu sebentar sebelum mencoba lagi.",
   AMBIGUOUS_ENTITY: "Sebutkan nama yang lebih spesifik.",
   NOT_FOUND: "Data tidak ditemukan. Muat ulang daftar.",
-  CONFLICT_VERSION: "Data berubah. Buat pratinjau baru.",
-  DUPLICATE_REQUEST: "Periksa transaksi yang sudah tersimpan.",
   INSUFFICIENT_BALANCE: "Saldo tidak mencukupi. Periksa tempat kas.",
-  MODEL_UNAVAILABLE: "Agen tidak tersedia. Gunakan formulir manual.",
   INTERNAL_ERROR: "Periksa status draf sebelum mencoba lagi.",
 };
 
-function panelError(error: unknown): ApiErrorEnvelope {
+function panelError(error: unknown, saving: boolean): ApiErrorEnvelope {
   const env = (error as { envelope?: Partial<ApiErrorEnvelope> } | null)?.envelope;
   const code =
     typeof env?.code === "string" && Object.hasOwn(descriptions, env.code)
@@ -85,6 +114,14 @@ function panelError(error: unknown): ApiErrorEnvelope {
   const recoverable =
     env?.recoverable !== false &&
     ["RATE_LIMITED", "MODEL_UNAVAILABLE", "INTERNAL_ERROR"].includes(code);
+  if (saving && (code === "MODEL_UNAVAILABLE" || code === "INTERNAL_ERROR")) {
+    return {
+      code: "INTERNAL_ERROR",
+      message:
+        "Hasil persetujuan belum diketahui. Periksa status transaksi sebelum mengulangi persetujuan yang sama.",
+      recoverable,
+    };
+  }
   return { code, message: descriptions[code], recoverable };
 }
 
@@ -116,7 +153,10 @@ export function createPanel<D extends Draft>(
     if (
       !renderable(draft) ||
       draft.status !== "awaiting_approval" ||
-      (previous && (draft.id !== previous.id || draft.version <= previous.version))
+      (previous &&
+        (draft.action !== previous.action ||
+          draft.id !== previous.id ||
+          draft.version <= previous.version))
     ) {
       throw new Error("Invalid draft response");
     }
@@ -134,7 +174,7 @@ export function createPanel<D extends Draft>(
       next = await task();
     } catch (error) {
       if (disposed) return;
-      const failure = panelError(error);
+      const failure = panelError(error, saving);
       const { code } = failure;
       if (code === "CONFLICT_VERSION" && draft) {
         retry = () => start(prompt);
@@ -166,8 +206,9 @@ export function createPanel<D extends Draft>(
         if (
           typeof question !== "string" ||
           !question.trim() ||
+          question.length > 240 ||
           !Array.isArray(candidates) ||
-          !candidates.length ||
+          candidates.length > 8 ||
           !candidates.every(
             (c) =>
               typeof c?.id === "string" &&
@@ -187,15 +228,7 @@ export function createPanel<D extends Draft>(
           !answer.trim() ||
           (sources !== undefined &&
             (!Array.isArray(sources) || !sources.every((v) => typeof v === "string"))) ||
-          (steps !== undefined &&
-            (!Array.isArray(steps) ||
-              !steps.every(
-                (step) =>
-                  typeof step?.label === "string" &&
-                  typeof step.tool === "string" &&
-                  typeof step.source === "string" &&
-                  ["done", "error"].includes(step.status),
-              )))
+          (steps !== undefined && !validSteps(steps))
         )
           break;
         return { kind: "answer", answer, ...(sources && { sources }), ...(steps && { steps }) };

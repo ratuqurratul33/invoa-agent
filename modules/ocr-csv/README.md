@@ -23,6 +23,7 @@ Crate Rust terisolasi untuk memenuhi **Issue #12** (Kartu 11 di `KANBAN-INVOA.md
 - Batas modul adalah 1 MiB, 100 baris data dan 24 kolom untuk CSV serta 5 MiB untuk bon. Terapkan batas di server sebelum membaca seluruh unggahan. Untuk gambar, batasi juga ukuran setelah dekode.
 - Adapter pemetaan hanya menerima nama kolom baku atau `column_N` dan daftar sampel kosong. Periksa hasilnya karena judul yang tidak dikenal bisa memerlukan pemetaan manual.
 - Kunci konfirmasi berisi 1 sampai 128 karakter ASCII yang terlihat tanpa spasi. Gunakan kunci yang sama hanya untuk mengulang permintaan identik.
+- Untuk adapter kustom `CsvImportSink`, implementasikan `matches_import_replay` untuk mencocokkan versi, jenis data dan sidik berkas. Implementasi bawaan menolak pengulangan tanpa bukti kecocokan. Adapter PostgreSQL dan memori sudah mendukung pemeriksaan ini.
 - Untuk OCR, audit baru menyimpan ID draf, ID pemasok dan nomor bon yang dinormalisasi. Teks ekstraksi tetap di `ocr_drafts`. Pertahankan draf yang disetujui bersama audit selama masa percobaan ulang. Pembacaan audit lama masih didukung. Perubahan ini tidak menghapus riwayat lama.
 
 ## Aturan Bisnis yang Ditegakkan

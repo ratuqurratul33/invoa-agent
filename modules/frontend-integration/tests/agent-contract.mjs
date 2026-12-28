@@ -55,6 +55,7 @@ test("PR #17 client sends the reviewed version and refreshes #9 only on approval
 
 for (const response of [
   { kind: "draft", draft },
+  { kind: "clarify", question: "Berapa jumlahnya?", candidates: [] },
   { kind: "clarify", question: "Pilih bahan", candidates: [{ id: "gula", label: "Gula" }] },
   { kind: "answer", answer: "Stok 5 kg", sources: ["Gudang"], steps: [] },
 ]) {
@@ -74,3 +75,27 @@ for (const response of [
     if (response.kind === "draft") assert.deepEqual(state, { kind: "awaiting_approval", draft });
   });
 }
+
+test("lost approval response requires a status check and retry with the original key", async () => {
+  const keys = [];
+  const client = createAgentClient({
+    baseUrl: "https://example.test",
+    getToken: async () => "test",
+    fetchImpl: async (_, init) => {
+      const key = init.headers["Idempotency-Key"];
+      if (!key) return Response.json({ kind: "draft", draft });
+      keys.push(key);
+      if (keys.length === 1) throw new Error("connection lost");
+      return Response.json({ message: "Tersimpan", draft: { ...draft, status: "approved" } });
+    },
+  });
+  const panel = createPanel(client, async () => {});
+  await panel.start("beli gula");
+  await panel.onApprove(panel.read().draft);
+  assert.match(panel.read().error.message, /status transaksi/i);
+  assert.doesNotMatch(panel.read().error.message, /manual/i);
+  assert.deepEqual(keys, ["draft_01:v1"]);
+  await panel.onRetry();
+  assert.equal(panel.read().kind, "success");
+  assert.deepEqual(keys, ["draft_01:v1", "draft_01:v1"]);
+});

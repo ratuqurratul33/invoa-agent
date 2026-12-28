@@ -96,3 +96,34 @@ test("business errors map documented codes and keep only a safe request id", asy
     requestId: undefined,
   });
 });
+
+test("a timed-out write is not retried, and caller cancellation stays distinct", async () => {
+  let calls = 0;
+  const client = createApi({
+    baseUrl: "https://example.test",
+    getToken: async () => "test",
+    timeoutMs: 25,
+    fetchImpl: async (_, { signal }) => {
+      calls++;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(Response.json(1)), 200);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    },
+  });
+  await assert.rejects(client.confirm("/confirm", { id: "a", version: 1 }, number), {
+    code: "TIMEOUT",
+  });
+  assert.equal(calls, 1);
+  const cancel = new AbortController();
+  cancel.abort();
+  await assert.rejects(client.read("/example", number, cancel.signal), { name: "AbortError" });
+  assert.equal(calls, 1);
+});

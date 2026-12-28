@@ -167,8 +167,13 @@ test("panel keeps actionable errors, never retries denied or rejected operations
 test("an invalid response cannot enter approval or send another mutation", async () => {
   for (const bad of [
     { kind: "clarify", question: "?", candidates: [{}] },
+    { kind: "clarify", question: "?", candidates: Array(9).fill({ id: "a", label: "A" }) },
     { kind: "answer", answer: 42 },
     { kind: "draft", draft: { ...draft, impact: null } },
+    { kind: "draft", draft: { ...draft, impact: { ...draft.impact, stock_unit: {} } } },
+    { kind: "draft", draft: { ...draft, steps: [{ label: "stok", source: {} }] } },
+    { kind: "draft", draft: { ...draft, amount_rp: -1 } },
+    { kind: "draft", draft: { ...draft, id: "unsafe key" } },
   ]) {
     const panel = createPanel(client({ createDraft: async () => bad }), async () => assert.fail());
     await panel.start("cek");

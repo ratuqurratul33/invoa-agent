@@ -87,20 +87,21 @@ function getConnectionConfig() {
     sslMode === "verify-full" ||
     (!isLocalHost && sslMode !== "disable");
 
-  return {
+  const client = new Client({
     connectionString: urlString,
     ssl: useSsl ? { rejectUnauthorized: true } : false,
-    safeTarget: `${parsed.hostname}:${parsed.port || "5432"}${parsed.pathname}`,
+    connectionTimeoutMillis: 10000,
+  });
+  const host = client.host.includes(":") ? `[${client.host}]` : client.host;
+  return {
+    client,
+    endpoint: parsed,
+    safeTarget: `${host}:${client.port}/${encodeURIComponent(client.database)}`,
   };
 }
 
-async function withClient(fn) {
-  const cfg = getConnectionConfig();
-  const client = new Client({
-    connectionString: cfg.connectionString,
-    ssl: cfg.ssl,
-    connectionTimeoutMillis: 10000,
-  });
+async function withClient(fn, cfg = getConnectionConfig()) {
+  const { client } = cfg;
   await client.connect();
   try {
     return await fn(client, cfg.safeTarget);
@@ -223,12 +224,13 @@ async function main() {
 
   if (cmd === "reset") {
     const cfg = getConnectionConfig();
-    const endpoint = new URL(cfg.connectionString);
+    const { endpoint } = cfg;
     const overrides = ["host", "hostaddr", "port", "dbname", "database", "options"];
     if (
       process.argv[3] !== "--confirm-reset" ||
       process.argv[4] !== cfg.safeTarget ||
       !endpoint.hostname ||
+      cfg.client.connectionParameters.options ||
       endpoint.pathname.length < 2 ||
       overrides.some((key) => endpoint.searchParams.has(key))
     ) {
@@ -244,7 +246,7 @@ async function main() {
       }
       await client.query(resetSql);
       console.log(`OK demo profile reset on ${target}`);
-    });
+    }, cfg);
     return;
   }
 

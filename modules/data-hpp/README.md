@@ -44,7 +44,7 @@ Salin `modules/data-hpp/.env.example` menjadi `.env.local` di root repo (atau `.
 
 ## Pengamanan data demo
 
-Gunakan database demo terpisah. Cocokkan contoh target reset dengan keluaran `db:check` dan pastikan cadangan bisa dipulihkan. Runner menolak profil selain `profile_mochi_hipud_demo` untuk seed, reset dan verifikasi. Perintah `db:verify` hanya membaca kondisi awal demo. Jalankan seed secara terpisah. Jangan menyalin langkah reset ke prosedur produksi.
+Gunakan database demo terpisah. Cocokkan contoh target reset dengan keluaran `db:check` dan pastikan cadangan bisa dipulihkan. Runner menolak profil selain `profile_mochi_hipud_demo` untuk seed, reset dan verifikasi. Seed dan reset memeriksa bahwa pemilik profil adalah `user_owner_mochi` dengan `is_demo = true`. Reset ditolak bila pasangan tersebut tidak ada. Perintah `db:verify` hanya membaca kondisi awal demo. Jalankan seed secara terpisah. Jangan menyalin langkah reset ke prosedur produksi.
 
 Runner menerapkan semua migrasi tertunda dalam satu transaksi dengan advisory lock dan batas tunggu kunci 15 detik. Migrasi `0002_confirmation_replay.sql` menambah indeks parsial untuk pencarian konfirmasi yang berhasil. Lihat [panduan rilis](../../docs/raka-readiness.md) untuk uji migrasi dan pemulihan.
 

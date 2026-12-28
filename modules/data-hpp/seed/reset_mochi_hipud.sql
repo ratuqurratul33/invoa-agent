@@ -2,6 +2,20 @@
 
 BEGIN;
 
+-- Lock the identity pair before touching related records.
+DO $guard$
+BEGIN
+    PERFORM 1
+    FROM business_profiles p JOIN users u ON u.id = p.owner_user_id
+    WHERE p.id = 'profile_mochi_hipud_demo'
+      AND u.id = 'user_owner_mochi' AND u.is_demo
+    FOR UPDATE OF p, u;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Expected demo profile and owner not found';
+    END IF;
+END;
+$guard$;
+
 DELETE FROM audit_logs WHERE profile_id = 'profile_mochi_hipud_demo';
 DELETE FROM agent_plans WHERE profile_id = 'profile_mochi_hipud_demo';
 DELETE FROM ocr_drafts WHERE profile_id = 'profile_mochi_hipud_demo';

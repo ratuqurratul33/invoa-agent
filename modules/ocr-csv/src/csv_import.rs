@@ -114,6 +114,12 @@ pub trait CsvImportSink {
         idempotency_key: &str,
     ) -> Option<ConfirmCsvResult>;
 
+    /// Compare the stored revision, dataset and file identity before reusing a result.
+    /// Legacy sinks without this metadata must reject retries until upgraded.
+    fn matches_import_replay(&self, _preview: &CsvImportPreview, _key: &str) -> bool {
+        false
+    }
+
     fn has_batch_fingerprint(
         &self,
         profile_id: &str,
@@ -576,10 +582,13 @@ pub fn confirm_csv_import(
     let key = idempotency_key;
     crate::error::validate_idempotency_key(key)?;
     if let Some(previous) = sink.find_idempotent_import(session_profile_id, key) {
-        if previous.batch_id != preview.batch_id {
+        if previous.batch_id != preview.batch_id
+            || expected_version != preview.version
+            || !sink.matches_import_replay(preview, key)
+        {
             return Err(OcrCsvError::new(
                 ErrorCode::DuplicateRequest,
-                "Idempotency-Key sudah dipakai untuk batch impor lain.",
+                "Idempotency-Key sudah dipakai untuk pratinjau impor lain.",
             ));
         }
         return Ok(ConfirmCsvResult {
