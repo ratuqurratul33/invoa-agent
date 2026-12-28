@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Pencatatan pembelian dari bon" id="DFD   00">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1320" pageHeight="490" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="n2" value="INVOA     /     DFD   00     •     MOCHI HIPUD" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="36" y="16" width="1248" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="Pencatatan pembelian dari bon" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=31;fontColor=#000000;">
+          <mxGeometry x="36" y="44" width="1248" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="Diagram konteks   /   Batas sistem mencakup pembacaan bon, koreksi draf dan konfirmasi pembelian." vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="36" y="91" width="1248" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;fillColor=#000000;strokeColor=none;">
+          <mxGeometry x="38" y="130" width="1244" height="3" as="geometry" />
+        </mxCell>
+        <mxCell id="n6" value="E1   Pemilik usaha" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontStyle=1;fontSize=17;">
+          <mxGeometry x="40" y="225" width="202" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="n7" value="0&#10;Kelola pembelian dari bon" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=1;arcSize=18;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontStyle=1;fontSize=20;">
+          <mxGeometry x="934" y="180" width="342" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="F1   Bon dan profil aktif" source="n6" target="n7" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.1;entryX=0;entryY=0.289;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="F2   Draf, peringatan dan dampak kas serta stok" source="n7" target="n6" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.426;entryX=1;entryY=0.36;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" value="F3   Koreksi, keputusan, versi dan kunci permintaan" source="n6" target="n7" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.64;entryX=0;entryY=0.574;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="F4   Status transaksi dan ringkasan hasil" source="n7" target="n6" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.711;entryX=1;entryY=0.9;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n12" value="E1 = entitas eksternal      •      0 = proses sistem      •      F1–F4 = arus data yang dipertahankan pada dekomposisi" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="38" y="408" width="1230" height="36" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

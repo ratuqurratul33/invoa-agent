@@ -1,0 +1,383 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Penjualan, pembayaran dan kwitansi" id="ERD   04">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1738" pageHeight="908" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="n2" value="INVOA     /     ERD   04     •     MOCHI HIPUD" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="36" y="16" width="1666" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="Penjualan, pembayaran dan kwitansi" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=31;fontColor=#000000;">
+          <mxGeometry x="36" y="44" width="1666" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="Crow’s Foot   /   PK = kunci primer     FK = kunci asing     ? = opsional     || = satu     ○| = nol atau satu     ○&lt; = nol atau banyak" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="36" y="91" width="1666" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;fillColor=#000000;strokeColor=none;">
+          <mxGeometry x="38" y="130" width="1662" height="3" as="geometry" />
+        </mxCell>
+        <mxCell id="partners" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="38" y="162" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n7" value="partners" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="38" y="162" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n8" value="Mitra" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="50" y="203" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n9" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="231" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n10" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="231" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n11" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="252" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n12" value="name" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="252" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n13" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="273" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n14" value="role" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="273" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n15" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="294" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n16" value="is_active" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="294" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="invoices" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="480" y="162" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n18" value="invoices" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="480" y="162" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n19" value="Invoice" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="492" y="203" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n20" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="231" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n21" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="231" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n22" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="252" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n23" value="customer_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="252" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n24" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="273" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n25" value="status" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="273" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n26" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="294" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n27" value="total_rp" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="294" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="payments" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="922" y="162" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n29" value="payments" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="922" y="162" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n30" value="Pembayaran" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="934" y="203" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n31" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="231" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n32" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="231" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n33" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="252" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n34" value="invoice_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="252" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n35" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="273" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n36" value="cash_account_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="273" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n37" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="294" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n38" value="amount_rp" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="294" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="receipts" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="1364" y="162" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n40" value="receipts" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="1364" y="162" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n41" value="Kwitansi" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="1376" y="203" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n42" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="231" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n43" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="231" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n44" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="252" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n45" value="payment_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="252" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n46" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="273" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n47" value="receipt_number" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="273" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n48" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="294" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n49" value="issued_at" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="294" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="menu_items" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="38" y="402" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n51" value="menu_items" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="38" y="402" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n52" value="Menu jual" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="50" y="443" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n53" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="471" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n54" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="471" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n55" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="492" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n56" value="name" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="492" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n57" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="513" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n58" value="selling_price_rp" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="513" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n59" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="534" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n60" value="price_version" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="534" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="invoice_lines" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="480" y="402" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n62" value="invoice_lines" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="480" y="402" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n63" value="Rincian invoice" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="492" y="443" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n64" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="471" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n65" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="471" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n66" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="492" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n67" value="invoice_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="492" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n68" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="513" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n69" value="menu_item_id ?" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="513" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n70" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="534" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n71" value="campaign_id ?" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="534" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="cash_accounts" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="922" y="402" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n73" value="cash_accounts" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="922" y="402" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n74" value="Tempat kas" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="934" y="443" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n75" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="471" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n76" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="471" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n77" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="492" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n78" value="name" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="492" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n79" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="513" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n80" value="balance_rp" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="513" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n81" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="934" y="534" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n82" value="account_type" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="974" y="534" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="expenses" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="1364" y="402" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n84" value="expenses" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="1364" y="402" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n85" value="Biaya operasional" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="1376" y="443" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n86" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="471" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n87" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="471" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n88" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="492" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n89" value="cash_account_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="492" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n90" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="513" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n91" value="amount_rp" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="513" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n92" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="1376" y="534" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n93" value="is_historical" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="1416" y="534" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="menu_price_histories" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="38" y="642" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n95" value="menu_price_histories" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="38" y="642" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n96" value="Riwayat harga jual" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="50" y="683" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n97" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="711" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n98" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="711" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n99" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="732" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n100" value="menu_item_id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="732" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n101" value="FK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="753" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n102" value="changed_by ?" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="753" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n103" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="50" y="774" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n104" value="new_selling_price_rp" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="90" y="774" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="campaigns" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;">
+          <mxGeometry x="480" y="642" width="336" height="158" as="geometry" />
+        </mxCell>
+        <mxCell id="n106" value="campaigns" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;rounded=0;fillColor=#000000;strokeColor=none;fontStyle=1;fontColor=#FFFFFF;fontSize=18;">
+          <mxGeometry x="480" y="642" width="336" height="39" as="geometry" />
+        </mxCell>
+        <mxCell id="n107" value="Program promosi" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=16;fontColor=#000000;">
+          <mxGeometry x="492" y="683" width="310" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="n108" value="PK" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="711" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n109" value="id" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="711" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n110" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="732" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n111" value="name" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="732" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n112" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="753" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n113" value="status" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="753" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n114" value="" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=1;fontSize=13;fontColor=#000000;">
+          <mxGeometry x="492" y="774" width="37" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="n115" value="end_date" vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="532" y="774" width="278" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="e116" value="" source="partners" target="invoices" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;startArrow=ERmandOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e117" value="" source="invoices" target="invoice_lines" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;entryX=0.5;entryY=0.0;startArrow=ERmandOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e118" value="" source="invoices" target="payments" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;startArrow=ERmandOne;endArrow=ERzeroToOne;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e119" value="" source="payments" target="receipts" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;startArrow=ERmandOne;endArrow=ERzeroToOne;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e120" value="" source="cash_accounts" target="payments" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0.0;entryX=0.5;entryY=1.0;startArrow=ERmandOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e121" value="" source="cash_accounts" target="expenses" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;startArrow=ERmandOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e122" value="" source="menu_items" target="invoice_lines" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;startArrow=ERzeroToOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e123" value="" source="campaigns" target="invoice_lines" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0.0;entryX=0.5;entryY=1.0;startArrow=ERzeroToOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e124" value="" source="menu_items" target="menu_price_histories" edge="1" parent="1" style="edgeStyle=none;rounded=0;strokeWidth=2;strokeColor=#000000;fontSize=16;fontFamily=Helvetica;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;entryX=0.5;entryY=0.0;startArrow=ERmandOne;endArrow=ERzeroToMany;startSize=13;endSize=13;startFill=0;endFill=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n125" value="UNIQUE pada payments.invoice_id dan receipts.payment_id membatasi masing-masing relasi menjadi nol atau satu. Invoice historis dapat berstatus lunas tanpa pembayaran baru." vertex="1" parent="1" style="fontFamily=Helvetica;fontColor=#000000;whiteSpace=wrap;html=0;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontStyle=0;fontSize=15;fontColor=#000000;">
+          <mxGeometry x="36" y="831" width="1664" height="50" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
