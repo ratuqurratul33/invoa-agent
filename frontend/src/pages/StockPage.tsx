@@ -3,7 +3,7 @@ import { AlertTriangle, Boxes, FileSpreadsheet, Plus, Power } from "lucide-react
 import { useApp } from "../data/demoStore";
 import type { BaseUnit, Ingredient } from "../types/domain";
 import { formatDateId, formatNumber, formatRupiah } from "../utils/format";
-import { Badge, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
+import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function StockPage() {
@@ -37,7 +37,7 @@ export function StockPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="M13 • Persediaan"
+        eyebrow="Persediaan Bahan"
         title="Bahan & Stok"
         description="Daftar bahan & kemasan dalam satuan dasar (g, ml, pcs). Harga beli terbaru dicatat terpisah dari harga dasar HPP aktif."
         actions={
@@ -55,15 +55,34 @@ export function StockPage() {
       />
 
       <StateGate mode={uiMode} onRetry={() => setUiMode("normal")}>
+        {ingredients.length === 0 ? (
+          <EmptyState
+            compact
+            title="Belum ada bahan atau kemasan"
+            description="Tambahkan bahan baku pertama dalam satuan dasar (g, ml, pcs) untuk memantau stok menipis dan riwayat harga beli otomatis."
+            actions={
+              <>
+                <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setAddOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  Tambah Bahan Pertama
+                </button>
+                <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setCsvOpen(true)}>
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Impor CSV Bahan
+                </button>
+              </>
+            }
+          />
+        ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {ingredients.map((ing) => {
             const low = ing.stockBase <= ing.minimumBase;
             const diffPrice = ing.latestPurchasePriceRp !== ing.baseUnitPriceRp;
             return (
-              <div key={ing.id} className={`invoa-card p-5 ${!ing.active ? "opacity-60" : ""}`}>
+              <div key={ing.id} className={`invoa-card p-5 hover:border-cobalt/35 ${!ing.active ? "opacity-60" : ""}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cobalt/15 text-skyGlow">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cobalt/12 text-cobalt dark:bg-cobalt/20 dark:text-skyGlow">
                       <Boxes className="h-5 w-5" />
                     </div>
                     <div>
@@ -93,14 +112,14 @@ export function StockPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--invoa-muted)]">Harga beli terakhir</span>
-                    <span className={`font-bold tabular-nums ${diffPrice ? "text-goldSpark" : ""}`}>
+                    <span className={`font-bold tabular-nums ${diffPrice ? "text-amber-600 dark:text-goldSpark" : ""}`}>
                       {formatRupiah(ing.latestPurchasePriceRp)}/{ing.baseUnit}
                     </span>
                   </div>
                 </div>
 
                 {diffPrice && (
-                  <p className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-goldSpark">
+                  <p className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-goldSpark">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     Harga berubah — tinjau simulasi di Menu &amp; HPP.
                   </p>
@@ -119,10 +138,17 @@ export function StockPage() {
             );
           })}
         </div>
+        )}
 
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
           <section className="invoa-card p-5">
             <h2 className="mb-3 text-base font-extrabold">Mutasi Stok Terbaru</h2>
+            {stockMovements.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/50 px-4 py-8 text-center text-xs text-[var(--invoa-muted)]">
+                <Boxes className="mx-auto mb-2 h-6 w-6 opacity-60" />
+                Belum ada mutasi stok tercatat.
+              </div>
+            ) : (
             <div className="divide-y divide-[var(--invoa-border)] text-xs">
               {stockMovements.slice(0, 8).map((sm) => {
                 const ing = ingredients.find((i) => i.id === sm.ingredientId);
@@ -136,7 +162,9 @@ export function StockPage() {
                     </div>
                     <span
                       className={`shrink-0 font-extrabold tabular-nums ${
-                        sm.deltaBase >= 0 ? "text-emerald-400" : "text-rose-400"
+                        sm.deltaBase >= 0
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-rose-600 dark:text-rose-400"
                       }`}
                     >
                       {sm.deltaBase >= 0 ? "+" : ""}
@@ -146,10 +174,17 @@ export function StockPage() {
                 );
               })}
             </div>
+            )}
           </section>
 
           <section className="invoa-card p-5">
             <h2 className="mb-3 text-base font-extrabold">Riwayat Harga Beli</h2>
+            {priceHistory.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/50 px-4 py-8 text-center text-xs text-[var(--invoa-muted)]">
+                <AlertTriangle className="mx-auto mb-2 h-6 w-6 opacity-60" />
+                Belum ada riwayat harga beli tercatat.
+              </div>
+            ) : (
             <div className="divide-y divide-[var(--invoa-border)] text-xs">
               {priceHistory.slice(0, 8).map((ph) => {
                 const ing = ingredients.find((i) => i.id === ph.ingredientId);
@@ -168,6 +203,7 @@ export function StockPage() {
                 );
               })}
             </div>
+            )}
           </section>
         </div>
       </StateGate>
@@ -196,7 +232,7 @@ export function StockPage() {
               </select>
             </label>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Stok Awal</span>
               <input type="number" min={0} value={stockBase} onChange={(e) => setStockBase(e.target.value)} className="invoa-input tabular-nums" />

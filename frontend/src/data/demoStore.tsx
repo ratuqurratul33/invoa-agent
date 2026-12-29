@@ -1,6 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import seedJson from "../integrations/contracts/mochi-hipud.seed.json";
 import type {
   AuditLog,
   AuditSource,
@@ -14,7 +13,6 @@ import type {
   InvoiceLine,
   MenuItem,
   Partner,
-  PartnerRole,
   PriceHistoryItem,
   Receipt,
   StockMovement,
@@ -23,167 +21,146 @@ import type {
 } from "../types/domain";
 import { todayIso, uid } from "../utils/format";
 
-function createInitialState() {
-  const profile: BusinessProfile = {
-    id: seedJson.profile.id,
-    name: seedJson.profile.name,
-    ownerName: "Owner Demo",
-    currency: "IDR",
-    taxEnabled: false,
-    taxPct: 11,
-  };
+export interface RegisteredAccount {
+  id: string;
+  fullName: string;
+  businessName: string;
+  email: string;
+  password: string;
+  createdAt: string;
+}
 
-  const partners: Partner[] = seedJson.partners.map((p) => ({
-    id: p.id,
-    role: p.role as PartnerRole,
-    name: p.name,
-    phone: p.phone,
-    active: true,
-    usedInTransaction: p.id === "partner_cust_sari" || p.id === "partner_supp_jaya",
-  }));
+interface WorkspaceData {
+  profile: BusinessProfile;
+  partners: Partner[];
+  cashAccounts: CashAccount[];
+  cashMovements: CashMovement[];
+  ingredients: Ingredient[];
+  priceHistory: PriceHistoryItem[];
+  stockMovements: StockMovement[];
+  menus: MenuItem[];
+  campaigns: Campaign[];
+  invoices: Invoice[];
+  receipts: Receipt[];
+  expenses: ExpenseRecord[];
+  auditLogs: AuditLog[];
+}
 
-  const cashAccounts: CashAccount[] = [
-    { id: "cash_kas_utama", name: "Kas Utama", type: "cash", balanceRp: 1000000, active: true },
-    { id: "cash_bank_demo", name: "Bank Demo", type: "bank", balanceRp: 50000, active: true },
-  ];
+const ACCOUNTS_KEY = "invoa_accounts_v1";
+const SESSION_KEY = "invoa_session_email_v1";
 
-  const cashMovements: CashMovement[] = [
-    {
-      id: "cm_seed_01",
-      accountId: "cash_kas_utama",
-      direction: "in",
-      amountRp: 1000000,
-      label: "Saldo awal demo Mochi Hipud",
-      source: "MANUAL",
-      refId: "opening_01",
-      createdAt: "2026-12-20T08:00:00Z",
-    },
-    {
-      id: "cm_seed_02",
-      accountId: "cash_bank_demo",
-      direction: "in",
-      amountRp: 50000,
-      label: "Saldo awal Bank Demo",
-      source: "MANUAL",
-      refId: "opening_02",
-      createdAt: "2026-12-20T08:05:00Z",
-    },
-  ];
+function workspaceKey(email: string) {
+  return `invoa_workspace_v1_${email.trim().toLowerCase()}`;
+}
 
-  const ingredients: Ingredient[] = seedJson.ingredients.map((i) => ({
-    id: i.id,
-    name: i.name,
-    category: i.category as Ingredient["category"],
-    baseUnit: i.base_unit as Ingredient["baseUnit"],
-    stockBase: i.stock_base,
-    minimumBase: i.minimum_base,
-    baseUnitPriceRp: i.base_unit_price_rp,
-    latestPurchasePriceRp: i.latest_purchase_price_rp,
-    active: true,
-  }));
+function readAccounts(): RegisteredAccount[] {
+  try {
+    const raw = window.localStorage.getItem(ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
-  const priceHistory: PriceHistoryItem[] = ingredients.map((i) => ({
-    id: `ph_${i.id}`,
-    ingredientId: i.id,
-    pricePerBaseRp: i.baseUnitPriceRp,
-    supplierName: "Toko Bahan Jaya",
-    source: "MANUAL",
-    date: "2026-12-20",
-  }));
+function writeAccounts(accounts: RegisteredAccount[]) {
+  try {
+    window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
-  const stockMovements: StockMovement[] = ingredients.map((i) => ({
-    id: `sm_${i.id}`,
-    ingredientId: i.id,
-    deltaBase: i.stockBase,
-    sourceType: "opening",
-    refId: "seed_0001",
-    note: `Stok awal ${i.name}`,
-    createdAt: "2026-12-20T08:00:00Z",
-  }));
-
-  const menus: MenuItem[] = seedJson.menus.map((m) => ({
-    id: m.id,
-    name: m.name,
-    batchPortions: m.batch_portions,
-    sellingPriceRp: m.selling_price_rp,
-    packagingCostRp: m.packaging_cost_rp,
-    recipe: m.recipe.map((r) => ({
-      ingredientId: r.ingredient_id,
-      qtyBase: r.qty_base,
-    })),
-    active: true,
-  }));
-
-  const campaigns: Campaign[] = [
-    {
-      id: "camp_demo_01",
-      name: "Promo Akhir Tahun Mochi",
-      menuId: "menu_mochi_original",
-      discountRp: 2000,
-      startDate: "2026-12-20",
-      endDate: "2027-01-10",
-      active: true,
-    },
-  ];
-
-  const invoices: Invoice[] = [
-    {
-      id: "inv_demo_001",
-      number: "INV-202612-001",
-      customerId: "partner_cust_sari",
-      customerName: "Bu Sari",
-      date: "2026-12-22",
-      dueDate: "2026-12-29",
-      lines: [
-        {
-          menuId: "menu_mochi_original",
-          name: "Mochi Original Box",
-          qty: 2,
-          unitPriceRp: 20000,
-          campaignDiscountRp: 0,
-          manualDiscountRp: 0,
-          discountSource: "none",
-        },
-      ],
-      subtotalRp: 40000,
-      discountTotalRp: 0,
-      taxPct: 0,
-      taxRp: 0,
-      totalRp: 40000,
-      status: "unpaid",
-      isHistorical: true,
-      createdAt: "2026-12-22T09:00:00Z",
-    },
-  ];
-
-  const receipts: Receipt[] = [];
-  const expenses: ExpenseRecord[] = [];
-  const auditLogs: AuditLog[] = [
-    {
-      id: "aud_01",
-      actor: "System Seed",
-      source: "MANUAL",
-      action: "INIT_DEMO",
-      detail: "Dataset Mochi Hipud dimuat (saldo Kas Utama Rp1.000.000, Bank Demo Rp50.000, Gula 5 kg @ Rp15/g).",
-      createdAt: "2026-12-20T08:00:00Z",
-    },
-  ];
-
+function createEmptyWorkspace(
+  businessName = "Ruang Usaha",
+  ownerName = "Pemilik",
+  profileId = "profile_default",
+): WorkspaceData {
+  const now = new Date().toISOString();
   return {
-    profile,
-    partners,
-    cashAccounts,
-    cashMovements,
-    ingredients,
-    priceHistory,
-    stockMovements,
-    menus,
-    campaigns,
-    invoices,
-    receipts,
-    expenses,
-    auditLogs,
+    profile: {
+      id: profileId,
+      name: businessName,
+      ownerName,
+      currency: "IDR",
+      taxEnabled: false,
+      taxPct: 11,
+    },
+    partners: [],
+    cashAccounts: [
+      { id: "cash_kas_utama", name: "Kas Utama", type: "cash", balanceRp: 0, active: true },
+      { id: "cash_rekening_bank", name: "Rekening Bank", type: "bank", balanceRp: 0, active: true },
+    ],
+    cashMovements: [],
+    ingredients: [],
+    priceHistory: [],
+    stockMovements: [],
+    menus: [],
+    campaigns: [],
+    invoices: [],
+    receipts: [],
+    expenses: [],
+    auditLogs: [
+      {
+        id: uid("aud"),
+        actor: ownerName,
+        source: "MANUAL",
+        action: "CREATE_WORKSPACE",
+        detail: `Ruang kerja usaha "${businessName}" berhasil dibuat.`,
+        createdAt: now,
+      },
+    ],
   };
+}
+
+function readWorkspace(account: RegisteredAccount): WorkspaceData {
+  try {
+    const raw = window.localStorage.getItem(workspaceKey(account.email));
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WorkspaceData>;
+      if (parsed && parsed.profile && Array.isArray(parsed.cashAccounts)) {
+        return {
+          ...createEmptyWorkspace(account.businessName, account.fullName, account.id),
+          ...parsed,
+          profile: {
+            ...createEmptyWorkspace(account.businessName, account.fullName, account.id).profile,
+            ...parsed.profile,
+            name: account.businessName,
+            ownerName: account.fullName,
+          },
+        };
+      }
+    }
+  } catch {
+    // fallback to clean workspace
+  }
+  return createEmptyWorkspace(account.businessName, account.fullName, account.id);
+}
+
+function writeWorkspace(email: string, data: WorkspaceData) {
+  try {
+    window.localStorage.setItem(workspaceKey(email), JSON.stringify(data));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getInitialAuth() {
+  try {
+    const activeEmail = window.localStorage.getItem(SESSION_KEY);
+    if (activeEmail) {
+      const found = readAccounts().find(
+        (a) => a.email.toLowerCase() === activeEmail.trim().toLowerCase(),
+      );
+      if (found) {
+        return { account: found, workspace: readWorkspace(found) };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { account: null as RegisteredAccount | null, workspace: createEmptyWorkspace() };
 }
 
 export interface CreateInvoiceInput {
@@ -210,13 +187,21 @@ export interface RecordExpenseInput {
 
 interface AppContextValue {
   authenticated: boolean;
+  activeEmail: string | null;
   theme: "dark" | "light";
   uiMode: UiMode;
   voaOpen: boolean;
   setVoaOpen: (open: boolean) => void;
   setUiMode: (mode: UiMode) => void;
   toggleTheme: () => void;
-  signIn: (email: string, password: string) => { ok: boolean; error?: string };
+  signIn: (email: string, password: string, remember?: boolean) => { ok: boolean; error?: string };
+  registerAccount: (input: {
+    fullName: string;
+    businessName: string;
+    email: string;
+    password: string;
+  }) => { ok: boolean; error?: string };
+  resetAccountPassword: (email: string, newPassword: string) => { ok: boolean; error?: string };
   enterDemoMode: () => void;
   signOut: () => void;
 
@@ -238,8 +223,27 @@ interface AppContextValue {
   notify: (kind: ToastItem["kind"], title: string, detail?: string) => void;
 
   updateProfileTax: (taxEnabled: boolean, taxPct: number) => void;
-  addPartner: (input: { role: PartnerRole; name: string; phone: string; email?: string; note?: string }) => Partner;
-  updatePartner: (id: string, patch: Partial<Pick<Partner, "name" | "phone" | "email" | "note">>) => void;
+  updateProfileDetails: (
+    patch: Partial<
+      Pick<
+        BusinessProfile,
+        | "name"
+        | "ownerName"
+        | "ownerPhone"
+        | "businessPhone"
+        | "address"
+        | "city"
+        | "taxId"
+        | "invoicePrefix"
+        | "bankName"
+        | "bankAccountNo"
+        | "bankAccountHolder"
+      >
+    >,
+  ) => void;
+  changePassword: (currentPassword: string, newPassword: string) => { ok: boolean; error?: string };
+  addPartner: (input: Omit<Partner, "id" | "active" | "usedInTransaction">) => Partner;
+  updatePartner: (id: string, patch: Partial<Omit<Partner, "id" | "usedInTransaction">>) => void;
   togglePartnerActive: (id: string) => void;
 
   createInvoice: (input: CreateInvoiceInput) => { ok: boolean; message: string; invoice?: Invoice };
@@ -249,6 +253,12 @@ interface AppContextValue {
 
   recordExpense: (input: RecordExpenseInput) => { ok: boolean; message: string };
   approveNewBasePrice: (ingredientId: string, newPricePerBaseRp: number) => void;
+  addMenu: (input: {
+    name: string;
+    batchPortions: number;
+    sellingPriceRp: number;
+    packagingCostRp: number;
+  }) => MenuItem;
   addIngredient: (input: {
     name: string;
     category: Ingredient["category"];
@@ -269,26 +279,78 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const initial = useMemo(() => createInitialState(), []);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [activeEmail, setActiveEmail] = useState<string | null>(() => getInitialAuth().account?.email ?? null);
+  const [initialBoot] = useState(() => getInitialAuth());
+  const [authenticated, setAuthenticated] = useState<boolean>(Boolean(initialBoot.account));
+  const [theme, setTheme] = useState<"dark" | "light">("light");
   const [uiMode, setUiMode] = useState<UiMode>("normal");
   const [voaOpen, setVoaOpen] = useState(false);
 
-  const [profile, setProfile] = useState(initial.profile);
-  const [partners, setPartners] = useState(initial.partners);
-  const [cashAccounts, setCashAccounts] = useState(initial.cashAccounts);
-  const [cashMovements, setCashMovements] = useState(initial.cashMovements);
-  const [ingredients, setIngredients] = useState(initial.ingredients);
-  const [priceHistory, setPriceHistory] = useState(initial.priceHistory);
-  const [stockMovements, setStockMovements] = useState(initial.stockMovements);
-  const [menus, setMenus] = useState(initial.menus);
-  const [campaigns, setCampaigns] = useState(initial.campaigns);
-  const [invoices, setInvoices] = useState(initial.invoices);
-  const [receipts, setReceipts] = useState(initial.receipts);
-  const [expenses, setExpenses] = useState(initial.expenses);
-  const [auditLogs, setAuditLogs] = useState(initial.auditLogs);
+  const [profile, setProfile] = useState(initialBoot.workspace.profile);
+  const [partners, setPartners] = useState(initialBoot.workspace.partners);
+  const [cashAccounts, setCashAccounts] = useState(initialBoot.workspace.cashAccounts);
+  const [cashMovements, setCashMovements] = useState(initialBoot.workspace.cashMovements);
+  const [ingredients, setIngredients] = useState(initialBoot.workspace.ingredients);
+  const [priceHistory, setPriceHistory] = useState(initialBoot.workspace.priceHistory);
+  const [stockMovements, setStockMovements] = useState(initialBoot.workspace.stockMovements);
+  const [menus, setMenus] = useState(initialBoot.workspace.menus);
+  const [campaigns, setCampaigns] = useState(initialBoot.workspace.campaigns);
+  const [invoices, setInvoices] = useState(initialBoot.workspace.invoices);
+  const [receipts, setReceipts] = useState(initialBoot.workspace.receipts);
+  const [expenses, setExpenses] = useState(initialBoot.workspace.expenses);
+  const [auditLogs, setAuditLogs] = useState(initialBoot.workspace.auditLogs);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const applyWorkspace = useCallback((ws: WorkspaceData) => {
+    setProfile(ws.profile);
+    setPartners(ws.partners);
+    setCashAccounts(ws.cashAccounts);
+    setCashMovements(ws.cashMovements);
+    setIngredients(ws.ingredients);
+    setPriceHistory(ws.priceHistory);
+    setStockMovements(ws.stockMovements);
+    setMenus(ws.menus);
+    setCampaigns(ws.campaigns);
+    setInvoices(ws.invoices);
+    setReceipts(ws.receipts);
+    setExpenses(ws.expenses);
+    setAuditLogs(ws.auditLogs);
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated || !activeEmail) return;
+    writeWorkspace(activeEmail, {
+      profile,
+      partners,
+      cashAccounts,
+      cashMovements,
+      ingredients,
+      priceHistory,
+      stockMovements,
+      menus,
+      campaigns,
+      invoices,
+      receipts,
+      expenses,
+      auditLogs,
+    });
+  }, [
+    activeEmail,
+    auditLogs,
+    authenticated,
+    campaigns,
+    cashAccounts,
+    cashMovements,
+    expenses,
+    ingredients,
+    invoices,
+    menus,
+    partners,
+    priceHistory,
+    profile,
+    receipts,
+    stockMovements,
+  ]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -308,41 +370,106 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 4500);
   }, []);
 
-  const appendAudit = useCallback((source: AuditSource, action: string, detail: string) => {
-    setAuditLogs((prev) => [
-      {
-        id: uid("aud"),
-        actor: "Owner Demo",
-        source,
-        action,
-        detail,
+  const appendAudit = useCallback(
+    (source: AuditSource, action: string, detail: string) => {
+      setAuditLogs((prev) => [
+        {
+          id: uid("aud"),
+          actor: profile.ownerName || "Pemilik",
+          source,
+          action,
+          detail,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    },
+    [profile.ownerName],
+  );
+
+  const registerAccount = useCallback(
+    (input: { fullName: string; businessName: string; email: string; password: string }) => {
+      const cleanEmail = input.email.trim().toLowerCase();
+      const accounts = readAccounts();
+      if (accounts.some((a) => a.email.toLowerCase() === cleanEmail)) {
+        return {
+          ok: false,
+          error: "Email ini sudah terdaftar. Silakan masuk atau gunakan email lain.",
+        };
+      }
+      const account: RegisteredAccount = {
+        id: uid("usr"),
+        fullName: input.fullName.trim(),
+        businessName: input.businessName.trim(),
+        email: cleanEmail,
+        password: input.password,
         createdAt: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
+      };
+      writeAccounts([...accounts, account]);
+      const ws = createEmptyWorkspace(account.businessName, account.fullName, account.id);
+      writeWorkspace(cleanEmail, ws);
+      return { ok: true };
+    },
+    [],
+  );
+
+  const resetAccountPassword = useCallback((email: string, newPassword: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const accounts = readAccounts();
+    const idx = accounts.findIndex((a) => a.email.toLowerCase() === cleanEmail);
+    if (idx === -1) {
+      return { ok: true }; // anti-enumeration
+    }
+    const next = [...accounts];
+    next[idx] = { ...next[idx], password: newPassword };
+    writeAccounts(next);
+    return { ok: true };
   }, []);
 
-  const signIn = useCallback((email: string, password: string) => {
-    if (!email.trim().includes("@") || password.trim().length < 6) {
-      return {
-        ok: false,
-        error: "AUTH_INVALID: Email atau kata sandi tidak valid (minimal 6 karakter).",
-      };
-    }
-    setAuthenticated(true);
-    notify("success", "Berhasil masuk", `Profil aktif: ${profile.name}`);
-    return { ok: true };
-  }, [notify, profile.name]);
+  const signIn = useCallback(
+    (email: string, password: string, remember = true) => {
+      const cleanEmail = email.trim().toLowerCase();
+      const account = readAccounts().find((a) => a.email.toLowerCase() === cleanEmail);
+      if (!account) {
+        return {
+          ok: false,
+          error: "Email belum terdaftar. Silakan buat akun di halaman Daftar terlebih dahulu.",
+        };
+      }
+      if (account.password !== password) {
+        return {
+          ok: false,
+          error: "Kata sandi tidak sesuai. Coba periksa kembali atau gunakan Lupa kata sandi.",
+        };
+      }
+      const ws = readWorkspace(account);
+      setActiveEmail(account.email);
+      applyWorkspace(ws);
+      setAuthenticated(true);
+      setUiMode("normal");
+      if (remember) {
+        window.localStorage.setItem(SESSION_KEY, account.email);
+      } else {
+        window.localStorage.removeItem(SESSION_KEY);
+      }
+      notify("success", "Berhasil masuk", `Selamat datang, ${account.businessName}`);
+      return { ok: true };
+    },
+    [applyWorkspace, notify],
+  );
 
   const enterDemoMode = useCallback(() => {
-    setAuthenticated(true);
-    notify("info", "Mode Demo aktif", "Data sintetis Mochi Hipud siap diuji tanpa login.");
-  }, [notify]);
+    // Disabled intentionally: user authenticates with their own registered account.
+    setAuthenticated(false);
+  }, []);
 
   const signOut = useCallback(() => {
+    window.localStorage.removeItem(SESSION_KEY);
     setAuthenticated(false);
+    setActiveEmail(null);
     setVoaOpen(false);
-  }, []);
+    applyWorkspace(createEmptyWorkspace());
+  }, [applyWorkspace]);
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => (t === "dark" ? "light" : "dark"));
@@ -351,15 +478,86 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateProfileTax = useCallback((taxEnabled: boolean, taxPct: number) => {
     const clamped = Math.max(0, Math.min(25, Number.isFinite(taxPct) ? taxPct : 0));
     setProfile((prev) => ({ ...prev, taxEnabled, taxPct: clamped }));
-    appendAudit("MANUAL", "UPDATE_TAX_SETTINGS", `Pajak opsional: ${taxEnabled ? `Aktif (${clamped}%)` : "Nonaktif"}.`);
+    appendAudit("MANUAL", "Ubah Pajak", `Pajak opsional: ${taxEnabled ? `Aktif (${clamped}%)` : "Nonaktif"}.`);
     notify("success", "Pengaturan pajak disimpan");
   }, [appendAudit, notify]);
 
+  const updateProfileDetails = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          BusinessProfile,
+          | "name"
+          | "ownerName"
+          | "ownerPhone"
+          | "businessPhone"
+          | "address"
+          | "city"
+          | "taxId"
+          | "invoicePrefix"
+          | "bankName"
+          | "bankAccountNo"
+          | "bankAccountHolder"
+        >
+      >,
+    ) => {
+      setProfile((prev) => ({ ...prev, ...patch }));
+      if (activeEmail && (patch.name || patch.ownerName)) {
+        const accounts = readAccounts().map((a) =>
+          a.email.toLowerCase() === activeEmail.toLowerCase()
+            ? {
+                ...a,
+                businessName: patch.name?.trim() || a.businessName,
+                fullName: patch.ownerName?.trim() || a.fullName,
+              }
+            : a,
+        );
+        writeAccounts(accounts);
+      }
+      appendAudit(
+        "MANUAL",
+        "Perbarui Profil",
+        patch.ownerName && !patch.name
+          ? `Memperbarui profil pribadi (${patch.ownerName}).`
+          : `Memperbarui informasi usaha "${patch.name ?? profile.name}".`,
+      );
+      notify("success", "Perubahan tersimpan", "Data profil telah diperbarui.");
+    },
+    [activeEmail, appendAudit, notify, profile.name],
+  );
+
+  const changePassword = useCallback(
+    (currentPassword: string, newPassword: string) => {
+      if (!activeEmail) {
+        return { ok: false, error: "Sesi akun tidak ditemukan." };
+      }
+      const accounts = readAccounts();
+      const idx = accounts.findIndex((a) => a.email.toLowerCase() === activeEmail.toLowerCase());
+      if (idx === -1) {
+        return { ok: false, error: "Akun tidak ditemukan." };
+      }
+      if (accounts[idx].password !== currentPassword) {
+        return { ok: false, error: "Kata sandi saat ini tidak sesuai." };
+      }
+      if (currentPassword === newPassword) {
+        return { ok: false, error: "Kata sandi baru harus berbeda dari kata sandi saat ini." };
+      }
+      const next = [...accounts];
+      next[idx] = { ...next[idx], password: newPassword };
+      writeAccounts(next);
+      appendAudit("MANUAL", "Ganti Kata Sandi", "Kata sandi akun berhasil diperbarui.");
+      notify("success", "Kata sandi diperbarui", "Gunakan kata sandi baru saat masuk berikutnya.");
+      return { ok: true };
+    },
+    [activeEmail, appendAudit, notify],
+  );
+
   const addPartner = useCallback(
-    (input: { role: PartnerRole; name: string; phone: string; email?: string; note?: string }): Partner => {
+    (input: Omit<Partner, "id" | "active" | "usedInTransaction">): Partner => {
       const created: Partner = {
+        ...input,
         id: uid("partner"),
-        role: input.role,
+        code: input.code?.trim() || `MTR-${String(partners.length + 1).padStart(3, "0")}`,
         name: input.name.trim(),
         phone: input.phone.trim(),
         email: input.email?.trim() || undefined,
@@ -368,17 +566,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         usedInTransaction: false,
       };
       setPartners((prev) => [created, ...prev]);
-      appendAudit("MANUAL", "CREATE_PARTNER", `Menambahkan ${created.role} "${created.name}".`);
+      appendAudit("MANUAL", "CREATE_PARTNER", `Menambahkan mitra "${created.name}" (${created.code}).`);
       notify("success", "Mitra tersimpan", `${created.name} siap dipilih di seluruh transaksi.`);
       return created;
     },
-    [appendAudit, notify],
+    [appendAudit, notify, partners.length],
   );
 
   const updatePartner = useCallback(
-    (id: string, patch: Partial<Pick<Partner, "name" | "phone" | "email" | "note">>) => {
+    (id: string, patch: Partial<Omit<Partner, "id" | "usedInTransaction">>) => {
       setPartners((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-      appendAudit("MANUAL", "UPDATE_PARTNER", `Memperbarui data mitra ${id}.`);
+      appendAudit("MANUAL", "UPDATE_PARTNER", `Memperbarui data mitra ${patch.name ?? id}.`);
       notify("success", "Data mitra diperbarui");
     },
     [appendAudit, notify],
@@ -386,11 +584,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const togglePartnerActive = useCallback(
     (id: string) => {
+      const target = partners.find((p) => p.id === id);
+      const nextActive = target ? !target.active : false;
       setPartners((prev) => prev.map((p) => (p.id === id ? { ...p, active: !p.active } : p)));
-      appendAudit("MANUAL", "TOGGLE_PARTNER_STATUS", `Mengubah status aktif mitra ${id} (tanpa hard delete).`);
+      appendAudit(
+        "MANUAL",
+        "Status Mitra",
+        `${profile.ownerName} ${nextActive ? "mengaktifkan" : "menonaktifkan"} mitra "${target?.name ?? "Mitra"}".`,
+      );
       notify("info", "Status mitra diperbarui");
     },
-    [appendAudit, notify],
+    [appendAudit, notify, partners, profile.ownerName],
   );
 
   const deductStockForLines = useCallback(
@@ -799,6 +1003,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [appendAudit, ingredients, notify],
   );
 
+  const addMenu = useCallback(
+    (input: {
+      name: string;
+      batchPortions: number;
+      sellingPriceRp: number;
+      packagingCostRp: number;
+    }): MenuItem => {
+      const created: MenuItem = {
+        id: uid("menu"),
+        name: input.name.trim(),
+        batchPortions: Math.max(1, Math.round(input.batchPortions) || 1),
+        sellingPriceRp: Math.max(0, Math.round(input.sellingPriceRp) || 0),
+        packagingCostRp: Math.max(0, Math.round(input.packagingCostRp) || 0),
+        recipe: [],
+        active: true,
+      };
+      setMenus((prev) => [created, ...prev]);
+      appendAudit("MANUAL", "CREATE_MENU", `Menambahkan menu "${created.name}" (${created.batchPortions} porsi/batch).`);
+      notify("success", "Menu ditambahkan", `${created.name} siap dihitung HPP-nya.`);
+      return created;
+    },
+    [appendAudit, notify],
+  );
+
   const addIngredient = useCallback(
     (input: {
       name: string;
@@ -874,13 +1102,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const imported: Invoice[] = rows.map((r) => ({
         id: uid("inv_hist"),
         number: r.number,
-        customerId: "partner_cust_sari",
+        customerId: partners.find((p) => p.role === "customer")?.id ?? "customer_import",
         customerName: r.customerName,
         date: r.date || todayIso(),
         dueDate: r.date || todayIso(),
         lines: [
           {
-            menuId: "menu_mochi_original",
+            menuId: menus[0]?.id ?? "menu_import",
             name: r.item,
             qty: r.qty || 1,
             unitPriceRp: r.unitPriceRp || r.totalRp,
@@ -911,32 +1139,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       return imported.length;
     },
-    [appendAudit, notify],
+    [appendAudit, menus, notify, partners],
   );
 
   const resetDemo = useCallback(() => {
-    const fresh = createInitialState();
-    setProfile(fresh.profile);
-    setPartners(fresh.partners);
-    setCashAccounts(fresh.cashAccounts);
-    setCashMovements(fresh.cashMovements);
-    setIngredients(fresh.ingredients);
-    setPriceHistory(fresh.priceHistory);
-    setStockMovements(fresh.stockMovements);
-    setMenus(fresh.menus);
-    setCampaigns(fresh.campaigns);
-    setInvoices(fresh.invoices);
-    setReceipts(fresh.receipts);
-    setExpenses(fresh.expenses);
-    setAuditLogs(fresh.auditLogs);
+    const fresh = createEmptyWorkspace(profile.name, profile.ownerName, profile.id);
+    applyWorkspace(fresh);
     setUiMode("normal");
-    notify("info", "Data demo direset", "Kembali ke seed awal Mochi Hipud.");
-  }, [notify]);
+    notify("info", "Data usaha direset", `Ruang kerja ${profile.name} kembali kosong.`);
+  }, [applyWorkspace, notify, profile.id, profile.name, profile.ownerName]);
 
   return (
     <AppContext.Provider
       value={{
         authenticated,
+        activeEmail,
         theme,
         uiMode,
         voaOpen,
@@ -944,6 +1161,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUiMode,
         toggleTheme,
         signIn,
+        registerAccount,
+        resetAccountPassword,
         enterDemoMode,
         signOut,
         profile,
@@ -963,6 +1182,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         dismissToast,
         notify,
         updateProfileTax,
+        updateProfileDetails,
+        changePassword,
         addPartner,
         updatePartner,
         togglePartnerActive,
@@ -972,6 +1193,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cancelInvoice,
         recordExpense,
         approveNewBasePrice,
+        addMenu,
         addIngredient,
         toggleIngredientActive,
         addCampaign,
