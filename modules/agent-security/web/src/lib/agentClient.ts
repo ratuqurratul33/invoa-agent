@@ -67,34 +67,36 @@ export function createAgentClient(config: AgentClientConfig) {
       } catch {
         body = null;
       }
+      const safeText = (v: unknown): string | undefined =>
+        typeof v === "string" && v.trim() ? v : undefined;
       if (res.status === 401) {
         throw new AgentApiError({
           code: "UNAUTHENTICATED",
-          message: body?.message ?? "Sesi berakhir. Silakan masuk kembali.",
+          message: safeText(body?.message) ?? "Sesi berakhir. Silakan masuk kembali.",
           recoverable: false,
-          hint: body?.hint,
+          hint: safeText(body?.hint),
         });
       }
       if (res.status === 403) {
         throw new AgentApiError({
           code: "FORBIDDEN_PROFILE",
-          message: body?.message ?? "Anda tidak memiliki akses ke profil ini.",
+          message: safeText(body?.message) ?? "Anda tidak memiliki akses ke profil ini.",
           recoverable: false,
-          hint: body?.hint,
+          hint: safeText(body?.hint),
         });
       }
       if (!body) {
         throw new AgentApiError(FALLBACK_MODEL_ERROR);
       }
       throw new AgentApiError({
-        code: body.code ?? "INTERNAL_ERROR",
+        code: typeof body.code === "string" && body.code.trim() ? body.code : "INTERNAL_ERROR",
         message:
-          body.message ??
+          safeText(body.message) ??
           (res.status >= 500
             ? FALLBACK_MODEL_ERROR.message
             : "Permintaan tidak dapat diproses."),
-        recoverable: body.recoverable ?? res.status < 500,
-        hint: body.hint,
+        recoverable: typeof body.recoverable === "boolean" ? body.recoverable : res.status < 500,
+        hint: safeText(body.hint),
       });
     }
     return (await res.json()) as T;
