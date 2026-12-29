@@ -83,8 +83,8 @@ npm run dev
 ## Laporan Quality Assurance
 
 - **PDF Laporan QA Putaran 1:** [`docs/qa/laporan-pengujian-qa-invoa-agent.pdf`](./docs/qa/laporan-pengujian-qa-invoa-agent.pdf)
-- Mencakup 30 skenario kasus uji (`TC-01` s.d. `TC-30`), 10 temuan bug/gap (`QA-01` s.d. `QA-10`), diagram arsitektur/alur, dan bukti visual desktop & mobile.
-- Seluruh bug frontend lokal (`QA-01`, `QA-02`, `QA-05`, `QA-06`, `QA-08`, `QA-09`) telah diperbaiki & diverifikasi ulang (**0 console SEVERE error, 0 GSAP warning**).
+- **PDF Laporan QA Putaran 2 (Terbaru, Diagram Hitam-Putih):** [`docs/qa/laporan-pengujian-qa-part-2-invoa-agent.pdf`](./docs/qa/laporan-pengujian-qa-part-2-invoa-agent.pdf)
+- Putaran 2 memverifikasi peningkatan kelulusan dari **21/30 (70,0%) → 26/30 (86,7%)**, dengan **0 console SEVERE error** dan **0 GSAP warning** (`QA-01`, `QA-02`, `QA-05`, `QA-06`, `QA-08`, `QA-09` berstatus **Fixed/Pass**).
 
 ## Catatan Serah Terima Backend
 
