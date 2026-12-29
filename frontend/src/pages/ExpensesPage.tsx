@@ -1,3 +1,4 @@
+import {scan} from "../data/imports";
 import { useState } from "react";
 import { AlertTriangle, FileSpreadsheet, Plus, Receipt, ScanLine, Sparkles } from "lucide-react";
 import { useApp } from "../data/demoStore";
@@ -7,7 +8,7 @@ import { Badge, Modal, PageHeader, StateGate } from "../components/ui/Primitives
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function ExpensesPage() {
-  const { uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
+  const { remote,uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
   const [csvOpen, setCsvOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
@@ -15,19 +16,22 @@ export function ExpensesPage() {
   // Manual form
   const [kind, setKind] = useState<"purchase" | "operational">("purchase");
   const [title, setTitle] = useState("");
-  const [accountId, setAccountId] = useState("cash_kas_utama");
-  const [supplierId, setSupplierId] = useState("partner_supp_jaya");
-  const [ingredientId, setIngredientId] = useState("ing_gula");
-  const [qtyKg, setQtyKg] = useState("10");
-  const [amountRp, setAmountRp] = useState("175000");
+  const [accountId, setAccountId] = useState(cashAccounts[0]?.id??"");
+  const [supplierId, setSupplierId] = useState(partners.find(p=>p.role==="supplier")?.id??"");
+  const [ingredientId, setIngredientId] = useState(ingredients[0]?.id??"");
+  const [qtyKg, setQtyKg] = useState(remote?"":"10");
+  const [amountRp, setAmountRp] = useState(remote?"":"175000");
 
   // OCR Draft state (mirrors PR #18 bon-gula-10kg fixture & PR #20 revision flow)
+  const [scanResult,setScanResult]=useState<Awaited<ReturnType<typeof scan>>>();
+  const [scanning,setScanning]=useState(false);
+  const [scanError,setScanError]=useState("");
   const [ocrLoaded, setOcrLoaded] = useState(false);
   const [ocrSupplierName, setOcrSupplierName] = useState("");
   const [ocrReceiptNo, setOcrReceiptNo] = useState("");
-  const [ocrQtyKg, setOcrQtyKg] = useState("10");
-  const [ocrTotalRp, setOcrTotalRp] = useState("175000");
-  const [ocrAccountId, setOcrAccountId] = useState("cash_kas_utama");
+  const [ocrQtyKg, setOcrQtyKg] = useState(remote?"":"10");
+  const [ocrTotalRp, setOcrTotalRp] = useState(remote?"":"175000");
+  const [ocrAccountId, setOcrAccountId] = useState(cashAccounts[0]?.id??"");
 
   const suppliers = partners.filter((p) => p.role === "supplier");
   const ocrCash = cashAccounts.find((a) => a.id === ocrAccountId) ?? cashAccounts[0];
@@ -45,9 +49,9 @@ export function ExpensesPage() {
     setOcrAccountId(expectedBon.cash_account_id);
   }
 
-  function handleManualSubmit(e: React.FormEvent) {
+  async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = recordExpense({
+    const res = await recordExpense({
       kind,
       title:
         title.trim() ||
@@ -59,7 +63,7 @@ export function ExpensesPage() {
       date: todayIso(),
       supplierId: kind === "purchase" ? supplierId : undefined,
       ingredientId: kind === "purchase" ? ingredientId : undefined,
-      qtyBase: kind === "purchase" ? Math.round((Number(qtyKg) || 0) * 1000) : undefined,
+      qtyBase: kind === "purchase" ? (Number(qtyKg) || 0) * (ingredients.find(i=>i.id===ingredientId)?.baseUnit==="pcs"?1:1000) : undefined,
       source: "MANUAL",
     });
     if (res.ok) {
@@ -68,8 +72,8 @@ export function ExpensesPage() {
     }
   }
 
-  function handleOcrConfirm() {
-    const res = recordExpense({
+  async function handleOcrConfirm() {
+    const res = await recordExpense({
       kind: "purchase",
       title: `Pembelian ${ocrGula.name} (${ocrQtyKg} kg • OCR ${ocrReceiptNo})`,
       amountRp: ocrTotalNum,
@@ -119,11 +123,11 @@ export function ExpensesPage() {
             </div>
             <h3 className="text-base font-bold">Belum ada pengeluaran tercatat</h3>
             <p className="mx-auto mt-1 max-w-md text-xs text-[var(--invoa-muted)]">
-              Coba klik <strong>Scan OCR Bon</strong> lalu muat contoh <code>bon-gula-10kg.svg</code>{" "}
-              dari PR #18, atau gunakan tombol <strong>Tanya VOA Agent</strong>.
+              {remote?"Pilih Scan OCR Bon untuk meninjau foto atau catat pembelian manual.":<>Coba klik <strong>Scan OCR Bon</strong> lalu muat contoh <code>bon-gula-10kg.svg</code>{" "}
+              dari PR #18, atau gunakan tombol <strong>Tanya VOA Agent</strong>.</>}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => { loadSampleBon(); setOcrOpen(true); }}>
+              <button type="button" className="invoa-btn invoa-btn-primary" style={remote?{display:"none"}:undefined} onClick={() => { loadSampleBon(); setOcrOpen(true); }}>
                 <Sparkles className="h-4 w-4" />
                 Uji Bon Gula 10 kg (PR #18)
               </button>
@@ -193,7 +197,8 @@ export function ExpensesPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold">Bahan</span>
-                <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className="invoa-input">
+                <select required value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className="invoa-input">
+                  <option value="">Pilih bahan</option>
                   {ingredients.map((i) => (
                     <option key={i.id} value={i.id}>
                       {i.name} ({i.baseUnit})
@@ -203,7 +208,8 @@ export function ExpensesPage() {
               </label>
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold">Pemasok (Mitra)</span>
-                <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="invoa-input">
+                <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="invoa-input">
+                  <option value="">Pilih pemasok</option>
                   {suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -217,19 +223,19 @@ export function ExpensesPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             {kind === "purchase" && (
               <label className="block">
-                <span className="mb-1 block text-xs font-semibold">Jumlah (kg / l / ×1000 unit)</span>
-                <input type="number" min={0.1} step="any" value={qtyKg} onChange={(e) => setQtyKg(e.target.value)} className="invoa-input tabular-nums" />
+                <span className="mb-1 block text-xs font-semibold">Jumlah ({ingredients.find(i=>i.id===ingredientId)?.baseUnit==="pcs"?"pcs":ingredients.find(i=>i.id===ingredientId)?.baseUnit==="ml"?"l":"kg"})</span>
+                <input type="number" required min={0.001} step="any" value={qtyKg} onChange={(e) => setQtyKg(e.target.value)} className="invoa-input tabular-nums" />
               </label>
             )}
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Total Nominal (Rp)</span>
-              <input type="number" min={1} value={amountRp} onChange={(e) => setAmountRp(e.target.value)} className="invoa-input tabular-nums" />
+              <input type="number" required min={1} value={amountRp} onChange={(e) => setAmountRp(e.target.value)} className="invoa-input tabular-nums" />
             </label>
           </div>
 
           <label className="block">
             <span className="mb-1 block text-xs font-semibold">Sumber Kas</span>
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="invoa-input">
+            <select required value={accountId} onChange={(e) => setAccountId(e.target.value)} className="invoa-input">
               {cashAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({formatRupiah(a.balanceRp)})
@@ -254,7 +260,31 @@ export function ExpensesPage() {
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
-          {!ocrLoaded ? (
+          {remote?<section className="space-y-4">
+            <label className="block">Foto bon hingga 5 MiB
+              <input className="invoa-input" disabled={scanning} type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
+                const file=e.target.files?.[0];if(!file)return;
+                e.target.value="";setScanning(true);setScanResult(undefined);setScanError("");
+                try{setScanResult(await scan(remote.api,file))}
+                catch(err){setScanError(err instanceof Error?err.message:"Bon gagal dibaca.")}
+                finally{setScanning(false)}
+              }}/>
+            </label>
+            {scanning&&<p role="status">Membaca bon...</p>}
+            {scanError&&<p role="alert">{scanError}</p>}
+            {scanResult&&<div className="space-y-2">
+              <strong>{scanResult.ingredient_name??"Bahan belum dikenali"} ({scanResult.quantity_scaled/1000} {scanResult.unit})</strong>
+              <p>{scanResult.supplier_name} {scanResult.receipt_number}</p>
+              <p>{formatRupiah(scanResult.total_price_rp)}</p>
+              <p>{[...scanResult.warnings,...scanResult.uncertain_fields].join(" ")}</p>
+              <p>Pratinjau saja. Periksa dan lengkapi pembelian secara manual sebelum menyimpan.</p>
+              <button className="invoa-btn invoa-btn-primary" onClick={()=>{
+                setKind("purchase");setAmountRp(String(scanResult.total_price_rp));
+                setTitle(scanResult.ingredient_name??"");setSupplierId("");setIngredientId("");setQtyKg("");
+                setOcrOpen(false);setManualOpen(true);
+              }}>Lengkapi di formulir</button>
+            </div>}
+          </section>:!ocrLoaded ? (
             <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-8 text-center">
               <ScanLine className="mx-auto mb-3 h-10 w-10 text-skyGlow" />
               <p className="text-sm font-bold">Unggah foto bon atau pakai fixture resmi PR #18</p>

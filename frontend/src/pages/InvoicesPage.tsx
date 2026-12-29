@@ -28,7 +28,7 @@ export function InvoicesPage() {
   const {
     uiMode,
     setUiMode,
-    profile,
+    profile,remote,notify,
     partners,
     menus,
     campaigns,
@@ -46,15 +46,15 @@ export function InvoicesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
-  const [payAccountId, setPayAccountId] = useState("cash_kas_utama");
+  const [payAccountId, setPayAccountId] = useState(cashAccounts[0]?.id??"");
   const [pdfTarget, setPdfTarget] = useState<{ kind: "invoice" | "receipt"; invoice: Invoice } | null>(null);
 
   // Draft form state (preserved even while adding inline Mitra!)
-  const [customerId, setCustomerId] = useState("partner_cust_sari");
+  const [customerId, setCustomerId] = useState(partners.find(p=>p.role==="customer"&&p.active)?.id??"");
   const [dueDate, setDueDate] = useState(todayIso());
   const [applyTax, setApplyTax] = useState(profile.taxEnabled);
   const [cashSaleMode, setCashSaleMode] = useState(false);
-  const [lines, setLines] = useState<InvoiceLine[]>([
+  const [lines, setLines] = useState<InvoiceLine[]>(remote?[]:[
     {
       menuId: "menu_mochi_original",
       name: "Mochi Original Box",
@@ -106,23 +106,25 @@ export function InvoicesPage() {
     ]);
   }
 
-  function handleInlinePartnerSubmit(e: React.FormEvent) {
+  async function handleInlinePartnerSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!newPartnerName.trim()) return;
-    const created = addPartner({
+    const created = await addPartner({
       role: "customer",
       name: newPartnerName,
       phone: newPartnerPhone || "-",
     });
     // Preserves draft lines & immediately selects the newly created partner!
+    if(!created)return;
     setCustomerId(created.id);
     setNewPartnerName("");
     setNewPartnerPhone("");
     setInlinePartnerOpen(false);
   }
 
-  function handleCreateSubmit(issueNow: boolean) {
-    const res = createInvoice({
+  async function handleCreateSubmit(issueNow: boolean) {
+    if(!lines.length||!customerId||!dueDate)return notify("error","Lengkapi pelanggan, tanggal dan item invoice.");
+    const res = await createInvoice({
       customerId,
       dueDate,
       lines,
@@ -130,7 +132,21 @@ export function InvoicesPage() {
       issueNow,
       cashSaleAccountId: cashSaleMode ? payAccountId : undefined,
     });
-    if (res.ok) setCreateOpen(false);
+    if (res.ok) {setCreateOpen(false);if(remote)setLines([]);}
+  }
+  async function openPdf(kind:"invoice"|"receipt",invoice:Invoice){
+    if(!remote)return setPdfTarget({kind,invoice});
+    const id=kind==="invoice"?invoice.id:invoice.receiptId;
+    if(!id)return notify("error","ID kwitansi belum tersedia.");
+    try{
+      const blob=await remote.api.http.pdf("/api/v1/"+(kind==="invoice"?"invoices":"receipts")+"/"+encodeURIComponent(id)+"/pdf");
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement("a");
+      link.href=url;
+      link.download=kind+"-"+invoice.number+".pdf";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch{notify("error","PDF gagal diunduh. Coba lagi.");}
   }
 
   const activeReceipt = pdfTarget
@@ -202,7 +218,7 @@ export function InvoicesPage() {
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--invoa-border)] pt-3">
-                  {inv.status === "draft" && (
+                  {!remote && inv.status === "draft" && (
                     <button
                       type="button"
                       className="invoa-btn invoa-btn-primary min-h-[38px] px-3 text-xs"
@@ -217,7 +233,7 @@ export function InvoicesPage() {
                       type="button"
                       className="invoa-btn invoa-btn-primary min-h-[38px] px-3 text-xs"
                       onClick={() => {
-                        setPayAccountId("cash_kas_utama");
+                        setPayAccountId(cashAccounts[0]?.id??"");
                         setPayTarget(inv);
                       }}
                     >
@@ -228,7 +244,7 @@ export function InvoicesPage() {
                   <button
                     type="button"
                     className="invoa-btn invoa-btn-secondary min-h-[38px] px-3 text-xs"
-                    onClick={() => setPdfTarget({ kind: "invoice", invoice: inv })}
+                    onClick={() => openPdf("invoice",inv)}
                   >
                     <FileText className="h-3.5 w-3.5" /> PDF Invoice
                   </button>
@@ -237,7 +253,7 @@ export function InvoicesPage() {
                     <button
                       type="button"
                       className="invoa-btn invoa-btn-secondary min-h-[38px] px-3 text-xs text-emerald-400"
-                      onClick={() => setPdfTarget({ kind: "receipt", invoice: inv })}
+                      onClick={() => openPdf("receipt",inv)}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> PDF Kwitansi
                     </button>
@@ -317,14 +333,17 @@ export function InvoicesPage() {
               <div key={idx} className="invoa-card-alt space-y-2.5 p-3">
                 <div className="grid grid-cols-12 gap-2">
                   <div className="col-span-7">
-                    <input
+                    {remote?<select aria-label="Menu" className="invoa-input text-xs" value={line.menuId} onChange={e=>{
+                      const menu=menus.find(m=>m.id===e.target.value);
+                      if(menu)setLines(prev=>prev.map((l,i)=>i===idx?{...l,menuId:menu.id,name:menu.name,unitPriceRp:menu.sellingPriceRp,discountSource:"none",manualDiscountRp:0,campaignDiscountRp:campaigns.find(c=>c.active&&c.menuId===menu.id)?.discountRp??0}:l));
+                    }}>{menus.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>:<input
                       type="text"
                       value={line.name}
                       onChange={(e) =>
                         setLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
                       }
                       className="invoa-input text-xs"
-                    />
+                    />}
                   </div>
                   <div className="col-span-3">
                     <input
@@ -405,11 +424,12 @@ export function InvoicesPage() {
             <label className="invoa-card-alt flex cursor-pointer items-center gap-2.5 p-3 text-xs font-semibold">
               <input
                 type="checkbox"
+                disabled={!!remote}
                 checked={cashSaleMode}
                 onChange={(e) => setCashSaleMode(e.target.checked)}
                 className="h-4 w-4 accent-cobalt"
               />
-              Transaksi Tunai Langsung (1× Lunas)
+              {remote?"Tunai langsung belum tersedia":"Transaksi Tunai Langsung (1x Lunas)"}
             </label>
           </div>
 
@@ -462,13 +482,13 @@ export function InvoicesPage() {
                 Simpan Draft
               </button>
             )}
-            <button
+            {!remote && <button
               type="button"
               className="invoa-btn invoa-btn-primary"
               onClick={() => handleCreateSubmit(true)}
             >
               {cashSaleMode ? "Simpan Tunai & Buat Kwitansi" : "Terbitkan Invoice"}
-            </button>
+            </button>}
           </div>
         </div>
       </Modal>
@@ -564,9 +584,10 @@ export function InvoicesPage() {
               <button
                 type="button"
                 className="invoa-btn invoa-btn-primary"
-                onClick={() => {
-                  payInvoice(payTarget.id, payAccountId);
-                  setPayTarget(null);
+                disabled={!payAccountId}
+                onClick={async () => {
+                  const result=await payInvoice(payTarget.id, payAccountId);
+                  if(result.ok)setPayTarget(null);
                 }}
               >
                 Konfirmasi Lunas

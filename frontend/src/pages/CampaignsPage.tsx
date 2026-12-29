@@ -13,16 +13,16 @@ export function CampaignsPage() {
   const [startDate, setStartDate] = useState(todayIso());
   const [endDate, setEndDate] = useState("2027-01-31");
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    addCampaign({
+    if(await addCampaign({
       name,
       menuId,
       discountRp: Math.max(100, Number(discountRp) || 0),
       startDate,
       endDate,
-    });
+    })===false)return;
     setName("");
     setOpen(false);
   }
@@ -67,7 +67,7 @@ export function CampaignsPage() {
                   <Badge tone={c.active ? "green" : "slate"}>{c.active ? "Aktif" : "Nonaktif"}</Badge>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between rounded-xl bg-[var(--invoa-surface-alt)] p-3 text-xs">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--invoa-surface-alt)] p-3 text-xs">
                   <span className="flex items-center gap-1.5 text-[var(--invoa-muted)]">
                     <Percent className="h-3.5 w-3.5 text-goldSpark" />
                     {formatDateId(c.startDate)} – {formatDateId(c.endDate)}

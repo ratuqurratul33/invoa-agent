@@ -1,3 +1,4 @@
+import {confirmCsv,previewCsv} from "../data/imports";
 import { useState } from "react";
 import { AlertCircle, CheckCircle2, Copy, FileSpreadsheet, Sparkles, Upload } from "lucide-react";
 import { buildCsvPreview, parseRupiahCell, type CsvPreviewResult } from "../integrations/agent-security/lib/csvMapper";
@@ -10,12 +11,12 @@ const DATASET_META: Record<CsvDataset, { label: string; sampleFile: string; hint
   customer: {
     label: "Pelanggan (Mitra)",
     sampleFile: "/fixtures/csv/customers.csv",
-    hint: "Header wajib: Pelanggan, Telepon",
+    hint: "Pelanggan wajib diisi. Telepon opsional.",
   },
   material: {
     label: "Bahan & Stok",
     sampleFile: "/fixtures/csv/materials.csv",
-    hint: "Header wajib: Bahan, Kategori, Satuan, Stok, Harga dasar, Tanggal",
+    hint: "Kolom wajib meliputi Bahan, Satuan dan Harga dasar.",
   },
   recipe: {
     label: "Menu & Resep",
@@ -25,12 +26,12 @@ const DATASET_META: Record<CsvDataset, { label: string; sampleFile: string; hint
   invoice: {
     label: "Invoice Historis",
     sampleFile: "/fixtures/csv/invoices.csv",
-    hint: "BR-15: Invoice historis (termasuk Lunas) TIDAK menambah saldo kas atau pemasukan.",
+    hint: "Isi Nomor, Pelanggan, Tanggal, Item, Jumlah, Harga, Total dan Status. Invoice historis tidak menambah kas.",
   },
   expense: {
     label: "Pengeluaran",
     sampleFile: "/fixtures/csv/expenses.csv",
-    hint: "Menampilkan dampak saldo per rekening melalui impact.cash_by_account.",
+    hint: "Isi Biaya, Tanggal dan Total. Kas menentukan rekening yang dipakai.",
   },
 };
 
@@ -43,12 +44,13 @@ export function CsvImportModal({
   onClose: () => void;
   dataset: CsvDataset;
 }) {
-  const { cashAccounts, notify, importHistoricalInvoices, addPartner, addIngredient } = useApp();
+  const { remote,cashAccounts, notify, importHistoricalInvoices, addPartner, addIngredient } = useApp();
   const [preview, setPreview] = useState<CsvPreviewResult | null>(null);
   const [rawName, setRawName] = useState<string>("");
   const [error, setError] = useState<string>("");
   const [busy, setBusy] = useState(false);
 
+  const [batch,setBatch]=useState<Awaited<ReturnType<typeof previewCsv>>>();
   const meta = DATASET_META[dataset];
 
   async function processText(text: string, sourceLabel: string) {
@@ -76,12 +78,34 @@ export function CsvImportModal({
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    await processText(text, file.name);
+    if(!file||busy)return;
+    e.target.value="";
+    setBusy(true); setBatch(undefined); setPreview(null); setError("");
+    try{
+      if(file.size>1048576||!file.name.toLowerCase().endsWith(".csv"))throw Error("Pilih berkas CSV hingga 1 MiB.");
+      if(remote){
+        const result=await previewCsv(remote.api,file,dataset);
+        setBatch(result);setPreview(result);setRawName(file.name);
+      }else await processText(await file.text(), file.name);
+    }catch(e){setError(e instanceof Error?e.message:"Berkas gagal dibaca.")}
+    finally{setBusy(false)}
+
   }
 
-  function handleConfirm() {
+  async function handleConfirm() {
+    if(busy)return;
+    if(remote){
+      if(!batch||!batch.summary.valid)return;
+      setBusy(true);setError("");
+      try{
+        await confirmCsv(remote.api,batch);
+        setBatch(undefined);setPreview(null);setRawName("");onClose();
+        notify("success","Impor dikonfirmasi.");
+        await remote.refresh();
+      }catch(e){setError(e instanceof Error?e.message:"Periksa status impor.")}
+      finally{setBusy(false)}
+      return;
+    }
     if (!preview || preview.summary.valid === 0) return;
     const validRows = preview.rows.filter((r) => r.status === "valid");
 
@@ -131,6 +155,9 @@ export function CsvImportModal({
   // PR #20 impact.cash_by_account preview for expenses CSV
   const cashByAccount = (() => {
     if (dataset !== "expense" || !preview) return [];
+    if(remote)return Object.entries(batch?.impact.cash_by_account??{}).map(([id,a])=>({
+      name:cashAccounts.find(c=>c.id===id)?.name??id,before:a.before_rp,after:a.after_rp,delta:a.before_rp-a.after_rp
+    }));
     const grouped = new Map<string, number>();
     for (const r of preview.rows.filter((x) => x.status === "valid")) {
       const acctName = (r.values.Kas || "Kas Utama").trim();
@@ -148,12 +175,14 @@ export function CsvImportModal({
     <Modal
       open={open}
       onClose={() => {
+        if(busy)return;
+        setBatch(undefined);
         setPreview(null);
         setError("");
         onClose();
       }}
       title={`Impor CSV — ${meta.label}`}
-      subtitle="Menggunakan csvMapper.ts (PR #17) + fixture resmi PR #18"
+      subtitle={remote?"Tinjau hasil pemeriksaan server sebelum menyimpan.":"Pratinjau data demo"}
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4">
@@ -164,7 +193,8 @@ export function CsvImportModal({
               : "border-skyGlow/30 bg-skyGlow/10 text-sky-800 dark:text-skyGlow"
           }`}
         >
-          <strong>Catatan Kontrak:</strong> {meta.hint}
+          {meta.hint}
+          {batch?.impact.notes.map((n,i)=><p key={i}>{n}</p>)}
         </div>
 
         <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-5 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
@@ -178,14 +208,14 @@ export function CsvImportModal({
             </div>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            <button type="button" className="invoa-btn invoa-btn-secondary" onClick={loadFixtureSample} disabled={busy}>
+            <button type="button" className="invoa-btn invoa-btn-secondary" style={remote?{display:"none"}:undefined} onClick={loadFixtureSample} disabled={busy}>
               <Sparkles className="h-4 w-4 text-goldSpark" />
-              Muat Contoh PR #18
+              Muat contoh
             </button>
             <label className="invoa-btn invoa-btn-primary cursor-pointer">
               <Upload className="h-4 w-4" />
               Upload CSV
-              <input type="file" accept=".csv,text/csv" className="hidden" onChange={handleFileChange} />
+              <input type="file" disabled={busy} accept=".csv,text/csv" className="hidden" onChange={handleFileChange} />
             </label>
           </div>
         </div>
@@ -283,6 +313,8 @@ export function CsvImportModal({
                 type="button"
                 className="invoa-btn invoa-btn-secondary"
                 onClick={() => {
+                  if(busy)return;
+                  setBatch(undefined);
                   setPreview(null);
                   onClose();
                 }}
@@ -292,10 +324,10 @@ export function CsvImportModal({
               <button
                 type="button"
                 className="invoa-btn invoa-btn-primary"
-                disabled={preview.summary.valid === 0}
+                disabled={busy || preview.summary.valid === 0 || (!remote && (dataset==="expense" || dataset==="recipe"))}
                 onClick={handleConfirm}
               >
-                Konfirmasi Impor ({preview.summary.valid} Baris Valid)
+                {!remote && (dataset==="expense"||dataset==="recipe")?"Demo hanya menampilkan pratinjau":"Konfirmasi impor ("+preview.summary.valid+" baris valid)"}
               </button>
             </div>
           </div>

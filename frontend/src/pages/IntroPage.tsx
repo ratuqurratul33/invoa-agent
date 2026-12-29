@@ -129,7 +129,7 @@ export function IntroPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   function openFeature(route: string) {
-    enterDemoMode();
+    if(!import.meta.env.VITE_API_BASE_URL)enterDemoMode();
     navigate(route);
   }
 

@@ -7,7 +7,7 @@ import { Badge, Modal, PageHeader, StateGate } from "../components/ui/Primitives
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function StockPage() {
-  const { uiMode, setUiMode, ingredients, stockMovements, priceHistory, addIngredient, toggleIngredientActive } =
+  const { remote, uiMode, setUiMode, ingredients, stockMovements, priceHistory, addIngredient, toggleIngredientActive } =
     useApp();
   const [csvOpen, setCsvOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -19,17 +19,17 @@ export function StockPage() {
   const [minimumBase, setMinimumBase] = useState("500");
   const [baseUnitPriceRp, setBaseUnitPriceRp] = useState("20");
 
-  function handleAdd(e: React.FormEvent) {
+  async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    addIngredient({
+    if(await addIngredient({
       name,
       category,
       baseUnit,
       stockBase: Number(stockBase) || 0,
       minimumBase: Number(minimumBase) || 0,
       baseUnitPriceRp: Number(baseUnitPriceRp) || 1,
-    });
+    })===false)return;
     setName("");
     setAddOpen(false);
   }
@@ -124,6 +124,7 @@ export function StockPage() {
           <section className="invoa-card p-5">
             <h2 className="mb-3 text-base font-extrabold">Mutasi Stok Terbaru</h2>
             <div className="divide-y divide-[var(--invoa-border)] text-xs">
+              {remote && <p>Mutasi stok belum terhubung ke API.</p>}
               {stockMovements.slice(0, 8).map((sm) => {
                 const ing = ingredients.find((i) => i.id === sm.ingredientId);
                 return (
@@ -151,6 +152,7 @@ export function StockPage() {
           <section className="invoa-card p-5">
             <h2 className="mb-3 text-base font-extrabold">Riwayat Harga Beli</h2>
             <div className="divide-y divide-[var(--invoa-border)] text-xs">
+              {remote && <p>Riwayat harga belum terhubung ke API.</p>}
               {priceHistory.slice(0, 8).map((ph) => {
                 const ing = ingredients.find((i) => i.id === ph.ingredientId);
                 return (

@@ -129,6 +129,9 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30
       const body = payload instanceof FormData ? payload : JSON.stringify(payload);
       return json(path, { method: "POST", body }, decode, key);
     },
+    patch<T>(path: string, payload: Record<string, unknown>, decode: Decode<T>, key: string) {
+      return json(path, { method: "PATCH", body: JSON.stringify(payload) }, decode, key);
+    },
     async confirm<T>(path: string, ref: { id: string; version: number }, decode: Decode<T>) {
       if (!ref.id.trim() || !Number.isSafeInteger(ref.version) || ref.version < 1) {
         throw new ApiFailure("INVALID_INPUT");

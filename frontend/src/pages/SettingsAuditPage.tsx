@@ -14,7 +14,7 @@ export function SettingsAuditPage() {
     setUiMode,
     updateProfileTax,
     auditLogs,
-    resetDemo,
+    remote, resetDemo,
   } = useApp();
   const [taxEnabled, setTaxEnabled] = useState(profile.taxEnabled);
   const [taxPct, setTaxPct] = useState(String(profile.taxPct));
@@ -73,7 +73,7 @@ export function SettingsAuditPage() {
               <SunMoon className="h-4 w-4 text-goldSpark" />
               Tema Saat Ini: {theme === "dark" ? "Dark Cosmic Navy" : "Light Mode"}
             </button>
-            <div>
+            {!remote && <><div>
               <p className="mb-1.5 text-xs font-semibold text-[var(--invoa-muted)]">
                 Simulasi State Wajib (Review UI/UX)
               </p>
@@ -95,7 +95,7 @@ export function SettingsAuditPage() {
             <button type="button" className="invoa-btn invoa-btn-secondary w-full text-amber-500" onClick={resetDemo}>
               <RotateCcw className="h-4 w-4" />
               Reset Data Demo ke Seed Awal
-            </button>
+            </button></>}
           </section>
         </div>
 

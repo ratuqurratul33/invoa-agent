@@ -44,13 +44,13 @@ export function PartnersPage() {
     setModalOpen(true);
   }
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     if (editing) {
-      updatePartner(editing.id, { name, phone, note });
+      if(await updatePartner(editing.id, { name, phone, note })===false)return;
     } else {
-      addPartner({ role, name, phone, note });
+      if(!await addPartner({ role, name, phone, note }))return;
     }
     setModalOpen(false);
   }

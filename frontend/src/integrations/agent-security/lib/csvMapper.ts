@@ -34,9 +34,9 @@ const ALIASES: Record<string, string[]> = {
 const REQUIRED_FIELDS: Record<CsvDataset, string[]> = {
   customer: ["Pelanggan"],
   material: ["Bahan", "Satuan", "Harga dasar"],
-  recipe: ["Menu", "Porsi", "Bahan", "Jumlah", "Satuan"],
-  invoice: ["Nomor", "Pelanggan", "Item", "Total", "Status"],
-  expense: ["Biaya", "Total"],
+  recipe: ["Menu", "Porsi", "Harga jual", "Bahan", "Jumlah", "Satuan"],
+  invoice: ["Nomor", "Pelanggan", "Tanggal", "Item", "Jumlah", "Harga", "Total", "Status"],
+  expense: ["Biaya", "Tanggal", "Total"],
 };
 
 export interface CsvPreviewRow {
@@ -114,7 +114,7 @@ export async function buildCsvPreview(
   const [headers, ...rawRows] = parsed.data;
   if (
     !headers ||
-    !rawRows.length ||
+    !rawRows.length || rawRows.some(row=>row.length>headers.length) ||
     parsed.errors.length ||
     rawRows.length > maxRows ||
     headers.length > 24

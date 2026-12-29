@@ -35,7 +35,7 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const {
-    profile,
+    profile, remote,
     theme,
     toggleTheme,
     uiMode,
@@ -150,13 +150,13 @@ export function AppShell() {
             <div className="min-w-0">
               <p className="truncate text-sm font-extrabold">{currentLabel}</p>
               <p className="truncate text-[11px] text-[var(--invoa-muted)]">
-                {profile.name} • Demo Sintetis (IDR)
+                {profile.name} • {remote ? "Terhubung ke API" : "Demo Sintetis (IDR)"}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* UI State Review Switcher for Salma & Ratu QA */}
+            {!remote && (
             <div className="hidden items-center gap-1 rounded-xl border border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-1 sm:flex">
               {(["normal", "loading", "empty", "error"] as UiMode[]).map((m) => (
                 <button
@@ -172,7 +172,7 @@ export function AppShell() {
                   {m}
                 </button>
               ))}
-            </div>
+            </div>)}
 
             <button
               type="button"
@@ -186,7 +186,7 @@ export function AppShell() {
         </header>
 
         <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-28 pt-5 lg:px-8 lg:pb-10 lg:pt-7">
-          <Outlet />
+          <fieldset disabled={remote?.busy} className="min-w-0"><Outlet /></fieldset>
         </main>
       </div>
 

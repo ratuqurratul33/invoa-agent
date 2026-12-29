@@ -5,7 +5,9 @@ import { ApprovalPanel } from "../integrations/agent-security/components/Approva
 import { checkChatInput, createRateLimiter } from "../integrations/agent-security/lib/guard";
 import { redactPii } from "../integrations/agent-security/lib/pii";
 import type { ClarificationCandidate, DraftPlan } from "../integrations/agent-security/types";
-import { createPanel } from "../integrations/frontend-integration/panel";
+import {createPanel} from "../../../modules/frontend-integration/src/panel";
+import {agent} from "../data/agent";
+import type {AgentDraftResponse} from "../integrations/agent-security/types";
 import { useApp } from "../data/demoStore";
 import { computeMenuHpp, formatRupiah, todayIso } from "../utils/format";
 
@@ -21,7 +23,7 @@ const QUICK_PROMPTS = [
  */
 export function VoaAgentDrawer() {
   const {
-    voaOpen,
+    remote, voaOpen,
     setVoaOpen,
     cashAccounts,
     ingredients,
@@ -46,7 +48,11 @@ export function VoaAgentDrawer() {
 
   const limiterRef = useRef(createRateLimiter());
 
+  const api=remote?.api;
+  const refreshRef=useRef(remote?.refresh);
+  refreshRef.current=remote?.refresh;
   const panel = useMemo(() => {
+    if(api)return createPanel(agent(api),async()=>{await refreshRef.current?.()});
     const buildPurchaseDraft = (qtyKg: number, totalRp: number, version = 1): DraftPlan => {
       const s = storeRef.current;
       const cash = s.cashAccounts.find((a) => a.id === "cash_kas_utama") ?? s.cashAccounts[0];
@@ -106,9 +112,14 @@ export function VoaAgentDrawer() {
     };
 
     const mockClient = {
-      async createDraft(rawPrompt: string): Promise<DraftPlan> {
+      async createDraft(rawPrompt: string): Promise<DraftPlan | AgentDraftResponse> {
         await new Promise((r) => setTimeout(r, 420));
         const lower = rawPrompt.toLowerCase();
+        if(lower.includes("hpp") || lower.includes("simulasi")){
+          const s=storeRef.current;
+          const result=computeMenuHpp(s.menus[0],s.ingredients,"simulated",{overridePrices:{ing_gula:17.5}});
+          return {kind:"answer",answer:"Simulasi dengan gula Rp17,5/g menghasilkan HPP "+formatRupiah(result.hppPerPortionRp)+" per porsi. Harga aktif tetap sama."};
+        }
         const isExpense = lower.includes("listrik") || lower.includes("gas") || lower.includes("biaya");
 
         if (isExpense) {
@@ -143,6 +154,7 @@ export function VoaAgentDrawer() {
           return draft;
         }
 
+        if(rawPrompt!==QUICK_PROMPTS[0])return {kind:"clarify",question:"Untuk demo pembelian, gunakan contoh di bawah ini.",candidates:[{id:"sample",label:QUICK_PROMPTS[0]}]};
         const draft = buildPurchaseDraft(10, 175000, 1);
         draftRef.current = draft;
         return draft;
@@ -180,7 +192,7 @@ export function VoaAgentDrawer() {
         const cash = s.cashAccounts.find((a) => a.id === "cash_kas_utama") ?? s.cashAccounts[0];
         if (draft.action === "prepare_purchase_draft") {
           const qtyKg = draft.quantity ?? 10;
-          const res = s.recordExpense({
+          const res = await s.recordExpense({
             kind: "purchase",
             title: `${draft.title} (${qtyKg} kg via VOA)`,
             amountRp: draft.amount_rp,
@@ -193,7 +205,7 @@ export function VoaAgentDrawer() {
           });
           if (!res.ok) throw new Error(res.message);
         } else {
-          const res = s.recordExpense({
+          const res = await s.recordExpense({
             kind: "operational",
             title: draft.summary,
             amountRp: draft.amount_rp,
@@ -221,17 +233,23 @@ export function VoaAgentDrawer() {
     return createPanel(mockClient, async () => {
       // Mock store updates synchronously and reactively across all 8 menus.
     });
-  }, []);
+  }, [api]);
 
   const panelState = useSyncExternalStore(panel.subscribe, panel.read);
 
+  const currentPanel=useRef<typeof panel | null>(null);
   useEffect(() => {
+    currentPanel.current=panel;
     return () => {
-      panel.dispose();
+      currentPanel.current=null;
+      // StrictMode remounts the same panel before the next microtask.
+      queueMicrotask(()=>{if(currentPanel.current!==panel)panel.dispose()});
     };
   }, [panel]);
+  const blocked=["loading","saving","awaiting_approval"].includes(panelState.kind);
 
   async function handleSend(text: string) {
+    if(blocked)return;
     setGuardMessage("");
     const sanitized = checkChatInput(text);
     if (!sanitized.ok) {
@@ -250,7 +268,8 @@ export function VoaAgentDrawer() {
   }
 
   function handleSelectCandidate(c: ClarificationCandidate) {
-    notify("info", "Kandidat dipilih", c.label);
+    setPrompt(c.label);
+    notify("info", "Periksa pilihan lalu kirim", c.label);
   }
 
   if (!voaOpen) return null;
@@ -267,7 +286,7 @@ export function VoaAgentDrawer() {
             <div>
               <h2 className="text-sm font-extrabold">VOA AI Agent</h2>
               <p className="text-[11px] text-[var(--invoa-muted)]">
-                ApprovalPanel PR #17 • createPanel PR #21
+                {remote ? "Sesi usaha aktif" : "Simulasi dengan data demo"}
               </p>
             </div>
           </div>
@@ -317,18 +336,18 @@ export function VoaAgentDrawer() {
 
           {/* Real ApprovalPanel from PR #17 */}
           <div className="hitl-scope">
-            <ApprovalPanel
+            {panelState.kind==="answer"? <p role="status">{panelState.answer}</p> : <ApprovalPanel
               state={panelState}
               onApprove={panel.onApprove}
               onRevise={panel.onRevise}
               onCancel={panel.onCancel}
               onSelectCandidate={handleSelectCandidate}
               onRetry={panel.onRetry}
-              onOpenManualForm={() => {
+              onOpenManualForm={panelState.kind==="error" && panelState.error.code==="INTERNAL_ERROR" ? undefined : () => {
                 setVoaOpen(false);
                 navigate("/app/expenses");
               }}
-            />
+            />}
           </div>
 
           {panelState.kind === "idle" && (
@@ -375,7 +394,7 @@ export function VoaAgentDrawer() {
             <button
               type="submit"
               className="invoa-btn invoa-btn-primary px-3.5"
-              disabled={!prompt.trim() || panelState.kind === "loading" || panelState.kind === "saving"}
+              disabled={!prompt.trim() || blocked}
               aria-label="Kirim ke VOA"
             >
               <Send className="h-4 w-4" />

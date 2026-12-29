@@ -20,7 +20,7 @@ export function DashboardPage() {
   const {
     uiMode,
     setUiMode,
-    cashAccounts,
+    remote, cashAccounts,
     cashMovements,
     invoices,
     expenses,
@@ -29,12 +29,12 @@ export function DashboardPage() {
   } = useApp();
   const [hideBalance, setHideBalance] = useState(false);
 
-  const totalCash = cashAccounts.reduce((s, a) => s + a.balanceRp, 0);
+  const totalCash = remote?.dashboard.totalCashRp ?? cashAccounts.reduce((s, a) => s + a.balanceRp, 0);
   // Revenue counts ONLY non-historical paid invoices (BR-15 & SRS)
-  const receivedRevenue = invoices
+  const receivedRevenue = remote?.dashboard.receivedRevenueRp ?? invoices
     .filter((i) => i.status === "paid" && !i.isHistorical)
     .reduce((s, i) => s + i.totalRp, 0);
-  const totalExpenses = expenses.filter((e) => !e.isHistorical).reduce((s, e) => s + e.amountRp, 0);
+  const totalExpenses = remote?.dashboard.totalExpensesRp ?? expenses.filter((e) => !e.isHistorical).reduce((s, e) => s + e.amountRp, 0);
   const unpaidInvoices = invoices.filter((i) => i.status === "unpaid");
   const priceMismatchItems = ingredients.filter(
     (i) => i.latestPurchasePriceRp !== i.baseUnitPriceRp,
@@ -98,9 +98,9 @@ export function DashboardPage() {
         </div>
 
         {/* Alerts & Needs Attention */}
-        <div className="mt-6 grid gap-4 lg:grid-cols-12">
+        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
           <section className="invoa-card p-5 lg:col-span-5">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
               <h2 className="text-base font-extrabold">Perlu Perhatian</h2>
               <Badge tone={priceMismatchItems.length + unpaidInvoices.length + lowStockItems.length > 0 ? "gold" : "green"}>
                 {priceMismatchItems.length + unpaidInvoices.length + lowStockItems.length} item
@@ -167,7 +167,7 @@ export function DashboardPage() {
 
           {/* Recent Cash Movements */}
           <section className="invoa-card p-5 lg:col-span-7">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
               <h2 className="text-base font-extrabold">Mutasi Kas Terbaru</h2>
               <Link to="/app/cash" className="text-xs font-semibold text-skyGlow hover:underline">
                 Lihat semua →
@@ -193,7 +193,7 @@ export function DashboardPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{m.label}</p>
-                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--invoa-muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--invoa-muted)]">
                         <span>{formatDateId(m.createdAt)}</span>
                         <Badge tone="slate">{m.source}</Badge>
                       </div>

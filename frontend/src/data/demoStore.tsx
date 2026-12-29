@@ -208,7 +208,14 @@ export interface RecordExpenseInput {
   source?: AuditSource;
 }
 
+type MaybeAsync<T> = T | Promise<T>;
 interface AppContextValue {
+  remote?: {
+    api: import("./backend").Backend;
+    dashboard: import("./snapshot").Snapshot["dashboard"];
+    refresh: () => Promise<void>;
+    busy: boolean;
+  };
   authenticated: boolean;
   theme: "dark" | "light";
   uiMode: UiMode;
@@ -238,17 +245,17 @@ interface AppContextValue {
   notify: (kind: ToastItem["kind"], title: string, detail?: string) => void;
 
   updateProfileTax: (taxEnabled: boolean, taxPct: number) => void;
-  addPartner: (input: { role: PartnerRole; name: string; phone: string; email?: string; note?: string }) => Partner;
-  updatePartner: (id: string, patch: Partial<Pick<Partner, "name" | "phone" | "email" | "note">>) => void;
-  togglePartnerActive: (id: string) => void;
+  addPartner: (input: { role: PartnerRole; name: string; phone: string; email?: string; note?: string }) => MaybeAsync<Partner | undefined>;
+  updatePartner: (id: string, patch: Partial<Pick<Partner, "name" | "phone" | "email" | "note">>) => MaybeAsync<void | boolean>;
+  togglePartnerActive: (id: string) => MaybeAsync<void | boolean>;
 
-  createInvoice: (input: CreateInvoiceInput) => { ok: boolean; message: string; invoice?: Invoice };
-  issueInvoice: (invoiceId: string) => { ok: boolean; message: string };
-  payInvoice: (invoiceId: string, accountId: string) => { ok: boolean; message: string; receipt?: Receipt };
-  cancelInvoice: (invoiceId: string) => { ok: boolean; message: string };
+  createInvoice: (input: CreateInvoiceInput) => MaybeAsync<{ ok: boolean; message: string; invoice?: Invoice }>;
+  issueInvoice: (invoiceId: string) => MaybeAsync<{ ok: boolean; message: string }>;
+  payInvoice: (invoiceId: string, accountId: string) => MaybeAsync<{ ok: boolean; message: string; receipt?: Receipt }>;
+  cancelInvoice: (invoiceId: string) => MaybeAsync<{ ok: boolean; message: string }>;
 
-  recordExpense: (input: RecordExpenseInput) => { ok: boolean; message: string };
-  approveNewBasePrice: (ingredientId: string, newPricePerBaseRp: number) => void;
+  recordExpense: (input: RecordExpenseInput) => MaybeAsync<{ ok: boolean; message: string }>;
+  approveNewBasePrice: (ingredientId: string, newPricePerBaseRp: number, menuId?:string) => MaybeAsync<void | boolean>;
   addIngredient: (input: {
     name: string;
     category: Ingredient["category"];
@@ -256,17 +263,17 @@ interface AppContextValue {
     stockBase: number;
     minimumBase: number;
     baseUnitPriceRp: number;
-  }) => void;
-  toggleIngredientActive: (id: string) => void;
+  }) => MaybeAsync<void | boolean>;
+  toggleIngredientActive: (id: string) => MaybeAsync<void | boolean>;
 
-  addCampaign: (input: { name: string; menuId: string; discountRp: number; startDate: string; endDate: string }) => void;
-  toggleCampaignActive: (id: string) => void;
+  addCampaign: (input: { name: string; menuId: string; discountRp: number; startDate: string; endDate: string }) => MaybeAsync<void | boolean>;
+  toggleCampaignActive: (id: string) => MaybeAsync<void | boolean>;
 
   importHistoricalInvoices: (rows: Array<{ number: string; customerName: string; date: string; item: string; qty: number; unitPriceRp: number; totalRp: number; status: string }>) => number;
   resetDemo: () => void;
 }
 
-const AppContext = createContext<AppContextValue | null>(null);
+export const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const initial = useMemo(() => createInitialState(), []);

@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppProvider } from "./data/demoStore";
-import { AppShell } from "./layouts/AppShell";
+import { Workspace } from "./data/Workspace";
 import { IntroPage } from "./pages/IntroPage";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -18,10 +18,10 @@ export default function App() {
     <AppProvider>
       <Routes>
         <Route path="/" element={<IntroPage />} />
-        <Route path="/login" element={<LoginPage />} />
+        <Route path="/login" element={import.meta.env.VITE_API_BASE_URL ? <Navigate to="/app" replace /> : <LoginPage />} />
         <Route path="/health" element={<main style={{ padding: "2rem" }}><h1>OK</h1><p>INVOA frontend healthy.</p></main>} />
 
-        <Route path="/app" element={<AppShell />}>
+        <Route path="/app" element={<Workspace />}>
           <Route index element={<Navigate to="/app/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="invoices" element={<InvoicesPage />} />

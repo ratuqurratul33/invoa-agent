@@ -31,6 +31,7 @@ export function isGibberish(text: string): boolean {
 export function checkChatInput(
   raw: string,
 ): { ok: true; text: string } | { ok: false; reason: string } {
+  if (/[\u202a-\u202e\u2066-\u2069]/.test(raw)) return {ok:false,reason:"Pesan mengandung karakter format tidak diizinkan."};
   const text = sanitizeChatInput(raw);
   if (!text) {
     return {

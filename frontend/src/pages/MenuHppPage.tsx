@@ -1,4 +1,5 @@
-import { useState } from "react";
+import {readHpp} from "../data/hpp";
+import { useEffect,useState } from "react";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Sparkles, Tag } from "lucide-react";
 import { useApp } from "../data/demoStore";
 import { computeMenuHpp, formatNumber, formatRupiah, roundUpTo500 } from "../utils/format";
@@ -6,21 +7,36 @@ import { Badge, PageHeader, StateGate } from "../components/ui/Primitives";
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function MenuHppPage() {
-  const { uiMode, setUiMode, menus, ingredients, campaigns, approveNewBasePrice } = useApp();
+  const { remote,uiMode, setUiMode, menus, ingredients, campaigns, approveNewBasePrice } = useApp();
   const [selectedMenuId, setSelectedMenuId] = useState(menus[0]?.id ?? "");
   const [targetFoodCostPct, setTargetFoodCostPct] = useState(35);
   const [simPriceOverride, setSimPriceOverride] = useState<string>("");
   const [csvOpen, setCsvOpen] = useState(false);
 
   const menu = menus.find((m) => m.id === selectedMenuId) ?? menus[0];
-  if (!menu) return null;
+  const api=remote?.api;
+  const [report,setReport]=useState<Awaited<ReturnType<typeof readHpp>>>();
+  const [failed,setFailed]=useState(false);
+  const [attempt,retry]=useState(0);
+  useEffect(()=>{
+    if(!api||!menu)return;
+    const controller=new AbortController();
+    setReport(undefined);setFailed(false);
+    readHpp(api,menu.id,controller.signal).then(value=>{
+      if(!controller.signal.aborted)setReport(value);
+    }).catch(()=>{if(!controller.signal.aborted)setFailed(true)});
+    return ()=>controller.abort();
+  },[menu,api,attempt]);
+  if (!menu) return <p role="status">Belum ada menu untuk simulasi HPP.</p>;
 
+  if(api&&(!report||report.menuId!==menu.id))return failed?
+    <button className="invoa-btn invoa-btn-primary" onClick={()=>retry(n=>n+1)}>HPP gagal dimuat. Coba lagi</button>:<p role="status">Memuat HPP...</p>;
   const activeCamp = campaigns.find((c) => c.active && c.menuId === menu.id);
-  const active = computeMenuHpp(menu, ingredients, "active");
-  const simulated = computeMenuHpp(menu, ingredients, "simulated", {
+  const active = report?.active ?? computeMenuHpp(menu, ingredients, "active");
+  const simulated = report?.simulated ?? computeMenuHpp(menu, ingredients, "simulated", {
     overrideSellingPriceRp: simPriceOverride ? Number(simPriceOverride) : undefined,
   });
-  const discounted = activeCamp
+  const discounted = report ? report.discountedActive : activeCamp
     ? computeMenuHpp(menu, ingredients, "active", { discountRp: activeCamp.discountRp })
     : null;
 
@@ -88,7 +104,7 @@ export function MenuHppPage() {
                     key={i.id}
                     type="button"
                     className="invoa-btn invoa-btn-primary min-h-[40px] px-3 text-xs"
-                    onClick={() => approveNewBasePrice(i.id, i.latestPurchasePriceRp)}
+                    onClick={() => approveNewBasePrice(i.id, i.latestPurchasePriceRp, menu.id)}
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Setujui Dasar Baru ({i.name})
@@ -231,7 +247,7 @@ export function MenuHppPage() {
                 />
               </label>
 
-              <label className="block">
+              <label hidden={!!remote}>
                 <span className="mb-1 block text-xs font-semibold">Uji Harga Jual Manual (opsional)</span>
                 <input
                   type="number"

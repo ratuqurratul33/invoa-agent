@@ -1,21 +1,41 @@
-# INVOA Agent — Frontend (`feat/frontend-ui`)
+# INVOA Agent
 
-Implementasi UI/UX responsif **8 menu + halaman pengenalan publik + login + panel persetujuan VOA + OCR & CSV 5 dataset** oleh **Salma** (Issue `#4` / Kartu `3`).
+## Menjalankan aplikasi
 
-Branch ini **hanya menyentuh folder `frontend/`** dan tidak mengubah `main`, `backend/`, `modules/`, `docs/`, atau `product-specs/`.
+Gunakan Node.js 22.20 seperti CI. Jalankan dari root repositori. Build memerlukan akses ke `modules/frontend-integration/src`. Tes juga membaca contoh kontrak di `docs` dan `modules`.
 
-## Kode & Kontrak Tim yang Diambil (Read-Only Snapshot)
+```bash
+cd frontend
+npm ci
+npm test
+npm run build
+npm run dev
+```
 
-Disalin ke `src/integrations/` dan `public/fixtures/` tanpa mengubah branch pemiliknya:
+Buka `/app/dashboard`. Salin `.env.example` ke `.env.local` jika perlu konfigurasi lokal, lalu jalankan ulang Vite.
+
+- **Demo lokal** berjalan saat `VITE_API_BASE_URL` dan `VITE_CLERK_PUBLISHABLE_KEY` kosong. Gunakan data sintetis. Pengaturan menyediakan simulasi loading, kosong, dan gagal.
+- **Mode API** membutuhkan kedua nilai. Gunakan origin seperti `http://localhost:8080` dan publishable key Clerk untuk development. Daftarkan origin Vite pada CORS backend. Jika hanya satu nilai terisi, ruang kerja menampilkan kesalahan konfigurasi. Kegagalan autentikasi atau pemuatan data tidak mengaktifkan demo.
+- **Sebelum rilis**, pastikan kedua nilai sudah disetel saat build. Uji login, penolakan akses lintas profil, pembayaran dan pembaruan saldo di lingkungan uji. Tes otomatis memakai respons HTTP simulasi.
+
+## Integrasi issue #9
+
+`src/data/Workspace.tsx` menyediakan sesi Clerk dan aksi halaman. Klien bersama di `modules/frontend-integration/src` menangani token, batas waktu dan galat. Lihat [matriks endpoint](../docs/requirements/endpoint-matrix.md) dan [contoh API](../docs/requirements/api-requirements.md).
+
+- `snapshot.ts` memeriksa kecocokan `session.profile_id` dan `profile.id` sebelum membaca data usaha. Backend tetap harus memeriksa akses setiap permintaan. Adapter mengasumsikan `{success:true,data:...}`, daftar lengkap berupa array atau `data.items`, dan nama field snake_case. Skema Zod mencatat asumsi untuk respons yang belum memiliki contoh. Satu respons wajib yang tidak valid menghentikan pemuatan ruang kerja.
+- `backend.ts` menahan klik ganda. Bila respons transaksi hilang, cek status di server sebelum mencoba lagi. Permintaan yang sama memakai ulang kunci dan waktu asli selama koneksi halaman masih aktif. Muat ulang tab menghapus riwayat percobaan. Server harus menerapkan idempotensi.
+- `hpp.ts` mengharapkan laporan HPP Rust pada `data` detail menu. `imports.ts` mengirim ID batch dan versi setelah konfirmasi CSV. Hasil OCR perlu diperiksa dan dilengkapi melalui pembelian manual.
+- Mode API mendukung pembuatan draf invoice, pembayaran penuh dan pembatalan. Unduhan kwitansi membutuhkan `receipt_id`. Penerbitan invoice, tunai langsung, konfirmasi khusus OCR, mutasi stok dan riwayat harga belum terhubung. Cocokkan semua skema dengan backend saat endpoint tersedia.
+
+## Sumber komponen dan data demo
 
 | Sumber | Branch & Commit | File yang Dipakai |
 |---|---|---|
 | **Rizkia (PR #17)** | `feat/agent-security-panel` @ `6fbff5d` | `ApprovalPanel.tsx/.css`, `types.ts`, `agentClient.ts`, `csvMapper.ts`, `guard.ts`, `pii.ts`, `tools.ts`, `mochi-hipud.seed.json`, `tools.json` |
 | **Raka (PR #18)** | `feat/db-seed-neon` @ `98a1b3b` | `comparison-dataset.json`, 5 fixture CSV (`public/fixtures/csv/*.csv`), `bon-gula-10kg.svg`, `bon-gula-10kg.expected.json` |
 | **Raka (PR #20)** | `feat/ocr-csv-importer` @ `a3eb8ef` | `ocr-csv-contract.json` (aturan `BR-15` & `impact.cash_by_account`) |
-| **Raka (PR #21)** | `feat/api-frontend-integration` @ `8798915` | `api.ts`, `data.ts`, `panel.ts` |
 
-## Halaman & Komponen Utama
+## Halaman dan fitur demo
 
 - `/` (`IntroPage.tsx`): Halaman pengenalan publik (tanpa splash screen) + tombol **Buka Preview Demo Tanpa Login** untuk QR poster.
 - `/login` (`LoginPage.tsx`): Form masuk dengan penanganan `AUTH_INVALID` & pintasan akun demo.
@@ -29,18 +49,3 @@ Disalin ke `src/integrations/` dan `public/fixtures/` tanpa mengubah branch pemi
 - `/app/campaigns` (`M18`): Daftar campaign, periode aktif, target menu, aturan 1 diskon efektif per item (`BR-12`).
 - `/app/settings` (`M19`): Profil, pajak opsional, tema Dark/Light, switcher state (`normal`/`loading`/`empty`/`error`), reset data demo, audit log read-only.
 - **Panel VOA persisten (`VoaAgentDrawer.tsx`)**: Merender `ApprovalPanel` (PR #17) lewat `createPanel()` (PR #21) dengan guard input + redaksi PII.
-
-## Menjalankan Lokal
-
-```bash
-cd frontend
-npm install
-npm run typecheck
-npm run build
-npm run dev
-```
-
-## Serah Terima ke Raka (Issue #9) & Ratu
-
-- Ganti adapter mock di `src/data/demoStore.tsx` dan `mockClient` di `src/components/VoaAgentDrawer.tsx` dengan `createApi()`, `createDataStore()`, dan `createAgentClient()` memakai `import.meta.env.VITE_API_BASE_URL`.
-- Tombol `normal | loading | empty | error` pada top bar dan halaman `/app/settings` tersedia untuk memudahkan review 4 state wajib.
