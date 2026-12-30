@@ -29,7 +29,13 @@ function Session() {
         <SignIn routing="hash" forceRedirectUrl="/app/dashboard" />
       </main>
     );
-  return <ApiWorkspace key={sessionId + ":" + orgId} api={api} logout={() => void signOut()} />;
+  return (
+    <ApiWorkspace
+      key={`${sessionId ?? "anon"}:${orgId ?? "personal"}`}
+      api={api}
+      logout={() => void signOut()}
+    />
+  );
 }
 
 export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void }) {

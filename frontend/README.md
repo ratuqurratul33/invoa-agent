@@ -31,7 +31,7 @@ Buka `/app/dashboard`. Salin `.env.example` ke `.env.local` jika perlu konfigura
 
 | Sumber | Branch & Commit | File yang Dipakai |
 |---|---|---|
-| **Rizkia (PR #17)** | `feat/agent-security-panel` @ `6fbff5d` | `ApprovalPanel.tsx/.css`, `types.ts`, `agentClient.ts`, `csvMapper.ts`, `guard.ts`, `pii.ts`, `tools.ts`, `mochi-hipud.seed.json`, `tools.json` |
+| **Rizkia (PR #17)** | `feat/agent-security-panel` @ `6fbff5d` | `ApprovalPanel.tsx/.css`, `types.ts`, `csvMapper.ts`, `guard.ts` (termasuk tolak BiDi pre-normalize), `pii.ts`, `tools.ts`, `mochi-hipud.seed.json`, `tools.json` (panggilan API agen memakai `src/data/agent.ts` lewat `modules/frontend-integration/src/api.ts`) |
 | **Raka (PR #18)** | `feat/db-seed-neon` @ `98a1b3b` | `comparison-dataset.json`, 5 fixture CSV (`public/fixtures/csv/*.csv`), `bon-gula-10kg.svg`, `bon-gula-10kg.expected.json` |
 | **Raka (PR #20)** | `feat/ocr-csv-importer` @ `a3eb8ef` | `ocr-csv-contract.json` (aturan `BR-15` & `impact.cash_by_account`) |
 
