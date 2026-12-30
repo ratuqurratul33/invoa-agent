@@ -61,22 +61,43 @@ export function createAgentClient(config: AgentClientConfig) {
     }
 
     if (!res.ok) {
+      let body: Partial<ApiErrorEnvelope> | null = null;
       try {
-        const body = (await res.json()) as Partial<ApiErrorEnvelope>;
+        body = (await res.json()) as Partial<ApiErrorEnvelope>;
+      } catch {
+        body = null;
+      }
+      const safeText = (v: unknown): string | undefined =>
+        typeof v === "string" && v.trim() ? v : undefined;
+      if (res.status === 401) {
         throw new AgentApiError({
-          code: body.code ?? (res.status === 401 ? "UNAUTHENTICATED" : "INTERNAL_ERROR"),
-          message:
-            body.message ??
-            (res.status >= 500
-              ? FALLBACK_MODEL_ERROR.message
-              : "Permintaan tidak dapat diproses."),
-          recoverable: body.recoverable ?? res.status < 500,
-          hint: body.hint,
+          code: "UNAUTHENTICATED",
+          message: safeText(body?.message) ?? "Sesi berakhir. Silakan masuk kembali.",
+          recoverable: false,
+          hint: safeText(body?.hint),
         });
-      } catch (err) {
-        if (err instanceof AgentApiError) throw err;
+      }
+      if (res.status === 403) {
+        throw new AgentApiError({
+          code: "FORBIDDEN_PROFILE",
+          message: safeText(body?.message) ?? "Anda tidak memiliki akses ke profil ini.",
+          recoverable: false,
+          hint: safeText(body?.hint),
+        });
+      }
+      if (!body) {
         throw new AgentApiError(FALLBACK_MODEL_ERROR);
       }
+      throw new AgentApiError({
+        code: typeof body.code === "string" && body.code.trim() ? body.code : "INTERNAL_ERROR",
+        message:
+          safeText(body.message) ??
+          (res.status >= 500
+            ? FALLBACK_MODEL_ERROR.message
+            : "Permintaan tidak dapat diproses."),
+        recoverable: typeof body.recoverable === "boolean" ? body.recoverable : res.status < 500,
+        hint: safeText(body.hint),
+      });
     }
     return (await res.json()) as T;
   }
