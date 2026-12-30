@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { connect } from "./src/data/backend.ts";
+
+import { readFile } from "node:fs/promises";
+import { readHpp } from "./src/data/hpp.ts";
+import { agent } from "./src/data/agent.ts";
+import { loadSnapshot, invoiceStatus } from "./src/data/snapshot.ts";
+import { previewCsv, confirmCsv } from "./src/data/imports.ts";
+import { createPanel } from "../modules/frontend-integration/src/panel.ts";
+
+test("payment after a lost response reuses the same request and key, even on double click", async () => {
+  const calls = [];
+  const api = connect({
+    baseUrl: "https://example.test",
+    getToken: async () => "test",
+    fetchImpl: async (url, init) => {
+      calls.push([url, init.headers.get("Idempotency-Key"), init.body]);
+      if (calls.length === 1) throw Error("lost");
+      return Response.json({
+        success: true,
+        data: { invoice_id: "A/B", status: "LUNAS", receipt_id: "r" },
+      });
+    },
+  });
+  const pay = () => api.pay("A/B", "cash", "TUNAI");
+  const first = pay();
+  await assert.rejects(pay(), { code: "DUPLICATE_REQUEST" });
+  await assert.rejects(first, { code: "NETWORK" });
+  await pay();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0][0], "https://example.test/api/v1/invoices/A%2FB/payment");
+  assert.ok(calls[0][1]);
+  assert.deepEqual(calls[0], calls[1]);
+});
+const client = (handler) =>
+  connect({ baseUrl: "https://example.test", getToken: async () => "test", fetchImpl: handler });
+const ok = (data) => Response.json({ success: true, data });
+test("menu details match the Rust HPP contract for active, simulated and discounted prices", async () => {
+  const spec = await readFile(
+    "../modules/hpp-calculator/contracts/hpp-calculator-contract.md",
+    "utf8",
+  );
+  const report = JSON.parse(spec.split("## 4.")[1].split("```json")[1].split("```")[0]);
+  const result = await readHpp(
+    client(() => ok(report)),
+    report.menu_id,
+    new AbortController().signal,
+  );
+  assert.deepEqual(
+    [
+      result.active.hppPerPortionRp,
+      result.simulated.hppPerPortionRp,
+      result.discountedActive.sellingPriceRp,
+    ],
+    [6300, 6550, 18000],
+  );
+});
+test("a different profile stops business reads", async () => {
+  const calls = [];
+  const api = client((url) => {
+    calls.push(url);
+    return ok(
+      url.endsWith("/session")
+        ? { profile_id: "a" }
+        : { id: "b", name: "Other", owner_name: "Owner", currency: "IDR" },
+    );
+  });
+  await assert.rejects(loadSnapshot(api, new AbortController().signal, false), /Profile mismatch/);
+  assert.equal(calls.length, 2);
+});
+test("agent handles the API purchase example and never retries a 403", async () => {
+  const spec = await readFile("../docs/requirements/api-requirements.md", "utf8");
+  const example = JSON.parse(
+    spec
+      .split("### Contoh draft Agent")[1]
+      .split("Response:")[1]
+      .split("```json")[1]
+      .split("```")[0],
+  );
+  let calls = 0;
+  const panel = createPanel(
+    agent(
+      client(() => (++calls === 1 ? Response.json(example) : new Response(null, { status: 403 }))),
+    ),
+    async () => assert.fail(),
+  );
+  await panel.start("beli gula");
+  assert.equal(panel.read().draft.amount_rp, 175000);
+  await panel.onApprove(panel.read().draft);
+  assert.equal(panel.read().error.code, "FORBIDDEN_PROFILE");
+  await panel.onRetry();
+  assert.equal(calls, 2);
+});
+test("CSV confirms only reviewed server ID and version, excluding customer cells", async () => {
+  const fixture = JSON.parse(
+    await readFile("../modules/ocr-csv/contracts/ocr-csv-contract.json", "utf8"),
+  ).csv_invoice_preview_example;
+  // The contract displays one example row from a longer batch.
+  fixture.summary = { valid: 1, duplicate: 0, error: 0 };
+  let request;
+  const api = client((url, init) => {
+    if (url.endsWith("/preview")) return ok(fixture);
+    request = init;
+    return ok({ batch_id: fixture.batch_id, status: "confirmed" });
+  });
+  const preview = await previewCsv(api, new File(["data"], "invoice.csv"), "invoice");
+  assert.equal(request, undefined);
+  await confirmCsv(api, preview);
+  assert.deepEqual(JSON.parse(request.body), { batch_id: "batch_inv_01", expected_version: 1 });
+  assert.equal(request.headers.get("Idempotency-Key"), "batch_inv_01:v1");
+});
+
+test("invoice statuses from the API map to UI actions", () => {
+  assert.equal(invoiceStatus.parse("DRAFT"), "draft");
+  assert.equal(invoiceStatus.parse("LUNAS"), "paid");
+  assert.equal(invoiceStatus.safeParse("UNKNOWN").success, false);
+});
+
+test("deterministic 4xx business rejection does not lock subsequent writes", async () => {
+  let calls = 0;
+  const api = client(async () => {
+    calls++;
+    if (calls === 1) {
+      return Response.json(
+        {
+          success: false,
+          data: null,
+          message: "Menu belum punya resep",
+          errors: [{ code: "RECIPE_REQUIRED", field: "menu_id", detail: "internal" }],
+          request_id: "req_recipe_1",
+        },
+        { status: 422 },
+      );
+    }
+    return ok({ id: "p_new" });
+  });
+  await assert.rejects(api.write("invoices", { items: [] }), {
+    code: "INVALID_INPUT",
+    requestId: "req_recipe_1",
+  });
+  const saved = await api.write("partners", { name: "Bu Ani", role: "customer" });
+  assert.deepEqual(saved, { id: "p_new" });
+  assert.equal(calls, 2);
+});
+
+test("loadSnapshot accepts role both and deduplicates partners returned by customer and supplier queries", async () => {
+  const api = client((url) => {
+    const u = new URL(url);
+    const key = u.pathname + u.search;
+    const responses = {
+      "/api/v1/session": { profile_id: "p1" },
+      "/api/v1/profile": { id: "p1", name: "Mochi Hipud", owner_name: "Owner", currency: "IDR" },
+      "/api/v1/dashboard/summary": {
+        total_cash_rp: 1000000,
+        received_revenue_rp: 0,
+        total_expenses_rp: 0,
+      },
+      "/api/v1/settings/tax": { tax_enabled: false, tax_pct: 11 },
+      "/api/v1/partners?role=customer": [
+        {
+          id: "p_cust",
+          name: "Bu Sari",
+          role: "customer",
+          phone: "081",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_both",
+          name: "Toko Serba",
+          role: "both",
+          phone: "082",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_overlap",
+          name: "Mitra Gabung",
+          role: "customer",
+          phone: "083",
+          active: true,
+          used_in_transaction: false,
+        },
+      ],
+      "/api/v1/partners?role=supplier": [
+        {
+          id: "p_supp",
+          name: "Toko Gula",
+          role: "supplier",
+          phone: "084",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_both",
+          name: "Toko Serba",
+          role: "both",
+          phone: "082",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_overlap",
+          name: "Mitra Gabung",
+          role: "supplier",
+          phone: "083",
+          active: true,
+          used_in_transaction: false,
+        },
+      ],
+      "/api/v1/cash-accounts": [],
+      "/api/v1/ingredients": [],
+      "/api/v1/menus": [],
+      "/api/v1/campaigns": [],
+      "/api/v1/invoices": [],
+      "/api/v1/expenses": [],
+    };
+    return ok(responses[key]);
+  });
+
+  const snap = await loadSnapshot(api, new AbortController().signal, false);
+  assert.equal(snap.partners.length, 4);
+  assert.deepEqual(
+    Object.fromEntries(snap.partners.map((p) => [p.id, p.role])),
+    { p_cust: "customer", p_both: "both", p_overlap: "both", p_supp: "supplier" },
+  );
+});

@@ -72,9 +72,21 @@ test("upload preserves browser multipart boundary, errors are safe, PDF must be 
 
 test("business errors map documented codes and keep only a safe request id", async () => {
   for (const [raw, code] of [
-    ["STALE_DATA", "CONFLICT_VERSION"],
-    ["INSUFFICIENT_CASH", "INSUFFICIENT_BALANCE"],
+    ["AUTH_INVALID", "UNAUTHENTICATED"],
+    ["AUTH_EXPIRED", "UNAUTHENTICATED"],
+    ["FORBIDDEN", "FORBIDDEN_PROFILE"],
+    ["VALIDATION_ERROR", "INVALID_INPUT"],
+    ["DATA_UNAVAILABLE", "NOT_FOUND"],
     ["AI_UNAVAILABLE", "MODEL_UNAVAILABLE"],
+    ["AMBIGUOUS_DATA", "AMBIGUOUS_ENTITY"],
+    ["RECIPE_REQUIRED", "INVALID_INPUT"],
+    ["UNIT_MISMATCH", "INVALID_INPUT"],
+    ["INSUFFICIENT_CASH", "INSUFFICIENT_BALANCE"],
+    ["DUPLICATE_REQUEST", "DUPLICATE_REQUEST"],
+    ["STALE_DATA", "CONFLICT_VERSION"],
+    ["PLAN_EXPIRED", "CONFLICT_VERSION"],
+    ["INVALID_PRICE", "INVALID_INPUT"],
+    ["IN_USE", "INVALID_INPUT"],
     ["unknown", "INTERNAL_ERROR"],
   ]) {
     const client = api(async () =>
