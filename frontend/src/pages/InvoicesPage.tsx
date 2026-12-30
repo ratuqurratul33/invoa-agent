@@ -50,7 +50,7 @@ export function InvoicesPage() {
   const [pdfTarget, setPdfTarget] = useState<{ kind: "invoice" | "receipt"; invoice: Invoice } | null>(null);
 
   // Draft form state (preserved even while adding inline Mitra!)
-  const [customerId, setCustomerId] = useState(partners.find(p=>p.role==="customer"&&p.active)?.id??"");
+  const [customerId, setCustomerId] = useState(partners.find(p=>(p.role==="customer"||p.role==="both")&&p.active)?.id??"");
   const [dueDate, setDueDate] = useState(todayIso());
   const [applyTax, setApplyTax] = useState(profile.taxEnabled);
   const [cashSaleMode, setCashSaleMode] = useState(false);
@@ -71,7 +71,7 @@ export function InvoicesPage() {
   const [newPartnerName, setNewPartnerName] = useState("");
   const [newPartnerPhone, setNewPartnerPhone] = useState("");
 
-  const customers = partners.filter((p) => p.role === "customer" && p.active);
+  const customers = partners.filter((p) => (p.role === "customer" || p.role === "both") && p.active);
   const filtered = invoices.filter((i) => statusFilter === "all" || i.status === statusFilter);
 
   const draftSubtotal = lines.reduce((s, l) => s + l.qty * l.unitPriceRp, 0);

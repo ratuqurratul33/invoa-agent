@@ -11,7 +11,7 @@ const profile = z.object({ id, name: id, ownerName: id, currency: z.literal("IDR
 const partner = z.object({
   id,
   name: id,
-  role: z.enum(["supplier", "customer"]),
+  role: z.enum(["supplier", "customer", "both"]),
   phone: str,
   email: str.optional(),
   note: str.optional(),
@@ -167,10 +167,18 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
   const ledger = await Promise.all(
     cashAccounts.map((a) => list("cash-accounts/" + segment(a.id) + "/movements", movement)),
   );
+  const partnersById = new Map<string, z.infer<typeof partner>>();
+  for (const item of [...customers, ...suppliers]) {
+    const existing = partnersById.get(item.id);
+    partnersById.set(
+      item.id,
+      existing && existing.role !== item.role ? { ...existing, ...item, role: "both" } : item,
+    );
+  }
   return {
     profile: { ...business, ...taxes },
     dashboard,
-    partners: [...customers, ...suppliers],
+    partners: Array.from(partnersById.values()),
     cashAccounts,
     cashMovements: ledger.flat(),
     ingredients,

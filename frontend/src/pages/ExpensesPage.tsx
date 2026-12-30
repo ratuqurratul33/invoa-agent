@@ -17,7 +17,7 @@ export function ExpensesPage() {
   const [kind, setKind] = useState<"purchase" | "operational">("purchase");
   const [title, setTitle] = useState("");
   const [accountId, setAccountId] = useState(cashAccounts[0]?.id??"");
-  const [supplierId, setSupplierId] = useState(partners.find(p=>p.role==="supplier")?.id??"");
+  const [supplierId, setSupplierId] = useState(partners.find(p=>(p.role==="supplier"||p.role==="both")&&p.active)?.id??"");
   const [ingredientId, setIngredientId] = useState(ingredients[0]?.id??"");
   const [qtyKg, setQtyKg] = useState(remote?"":"10");
   const [amountRp, setAmountRp] = useState(remote?"":"175000");
@@ -33,7 +33,7 @@ export function ExpensesPage() {
   const [ocrTotalRp, setOcrTotalRp] = useState(remote?"":"175000");
   const [ocrAccountId, setOcrAccountId] = useState(cashAccounts[0]?.id??"");
 
-  const suppliers = partners.filter((p) => p.role === "supplier");
+  const suppliers = partners.filter((p) => (p.role === "supplier" || p.role === "both") && p.active);
   const ocrCash = cashAccounts.find((a) => a.id === ocrAccountId) ?? cashAccounts[0];
   const ocrGula = ingredients.find((i) => i.id === "ing_gula") ?? ingredients[0];
   const ocrQtyBase = Math.round((Number(ocrQtyKg) || 0) * 1000);

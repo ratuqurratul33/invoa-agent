@@ -116,3 +116,113 @@ test("invoice statuses from the API map to UI actions", () => {
   assert.equal(invoiceStatus.parse("LUNAS"), "paid");
   assert.equal(invoiceStatus.safeParse("UNKNOWN").success, false);
 });
+
+test("deterministic 4xx business rejection does not lock subsequent writes", async () => {
+  let calls = 0;
+  const api = client(async () => {
+    calls++;
+    if (calls === 1) {
+      return Response.json(
+        {
+          success: false,
+          data: null,
+          message: "Menu belum punya resep",
+          errors: [{ code: "RECIPE_REQUIRED", field: "menu_id", detail: "internal" }],
+          request_id: "req_recipe_1",
+        },
+        { status: 422 },
+      );
+    }
+    return ok({ id: "p_new" });
+  });
+  await assert.rejects(api.write("invoices", { items: [] }), {
+    code: "INVALID_INPUT",
+    requestId: "req_recipe_1",
+  });
+  const saved = await api.write("partners", { name: "Bu Ani", role: "customer" });
+  assert.deepEqual(saved, { id: "p_new" });
+  assert.equal(calls, 2);
+});
+
+test("loadSnapshot accepts role both and deduplicates partners returned by customer and supplier queries", async () => {
+  const api = client((url) => {
+    const u = new URL(url);
+    const key = u.pathname + u.search;
+    const responses = {
+      "/api/v1/session": { profile_id: "p1" },
+      "/api/v1/profile": { id: "p1", name: "Mochi Hipud", owner_name: "Owner", currency: "IDR" },
+      "/api/v1/dashboard/summary": {
+        total_cash_rp: 1000000,
+        received_revenue_rp: 0,
+        total_expenses_rp: 0,
+      },
+      "/api/v1/settings/tax": { tax_enabled: false, tax_pct: 11 },
+      "/api/v1/partners?role=customer": [
+        {
+          id: "p_cust",
+          name: "Bu Sari",
+          role: "customer",
+          phone: "081",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_both",
+          name: "Toko Serba",
+          role: "both",
+          phone: "082",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_overlap",
+          name: "Mitra Gabung",
+          role: "customer",
+          phone: "083",
+          active: true,
+          used_in_transaction: false,
+        },
+      ],
+      "/api/v1/partners?role=supplier": [
+        {
+          id: "p_supp",
+          name: "Toko Gula",
+          role: "supplier",
+          phone: "084",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_both",
+          name: "Toko Serba",
+          role: "both",
+          phone: "082",
+          active: true,
+          used_in_transaction: false,
+        },
+        {
+          id: "p_overlap",
+          name: "Mitra Gabung",
+          role: "supplier",
+          phone: "083",
+          active: true,
+          used_in_transaction: false,
+        },
+      ],
+      "/api/v1/cash-accounts": [],
+      "/api/v1/ingredients": [],
+      "/api/v1/menus": [],
+      "/api/v1/campaigns": [],
+      "/api/v1/invoices": [],
+      "/api/v1/expenses": [],
+    };
+    return ok(responses[key]);
+  });
+
+  const snap = await loadSnapshot(api, new AbortController().signal, false);
+  assert.equal(snap.partners.length, 4);
+  assert.deepEqual(
+    Object.fromEntries(snap.partners.map((p) => [p.id, p.role])),
+    { p_cust: "customer", p_both: "both", p_overlap: "both", p_supp: "supplier" },
+  );
+});

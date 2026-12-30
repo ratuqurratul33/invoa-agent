@@ -1,5 +1,5 @@
 export type UiMode = "normal" | "loading" | "empty" | "error";
-export type PartnerRole = "customer" | "supplier";
+export type PartnerRole = "customer" | "supplier" | "both";
 export type InvoiceStatus = "draft" | "unpaid" | "paid" | "cancelled";
 export type AuditSource = "MANUAL" | "CSV" | "OCR" | "AI";
 export type BaseUnit = "g" | "ml" | "pcs";

@@ -19,7 +19,10 @@ export function PartnersPage() {
   const [note, setNote] = useState("");
 
   const filtered = partners.filter((p) => {
-    const matchRole = roleFilter === "all" || p.role === roleFilter;
+    const matchRole =
+      roleFilter === "all" ||
+      p.role === roleFilter ||
+      (roleFilter !== "both" && p.role === "both");
     const matchText =
       p.name.toLowerCase().includes(search.toLowerCase()) ||
       p.phone.toLowerCase().includes(search.toLowerCase());
@@ -89,7 +92,7 @@ export function PartnersPage() {
           </div>
 
           <div className="flex items-center gap-1.5 rounded-xl border border-[var(--invoa-border)] bg-[var(--invoa-surface)] p-1">
-            {(["all", "customer", "supplier"] as const).map((r) => (
+            {(["all", "customer", "supplier", "both"] as const).map((r) => (
               <button
                 key={r}
                 type="button"
@@ -100,7 +103,13 @@ export function PartnersPage() {
                     : "text-[var(--invoa-muted)] hover:text-[var(--invoa-text)]"
                 }`}
               >
-                {r === "all" ? "Semua" : r === "customer" ? "Pelanggan" : "Pemasok"}
+                {r === "all"
+                  ? "Semua"
+                  : r === "customer"
+                    ? "Pelanggan"
+                    : r === "supplier"
+                      ? "Pemasok"
+                      : "Keduanya"}
               </button>
             ))}
           </div>
@@ -121,8 +130,12 @@ export function PartnersPage() {
                     </p>
                   </div>
                 </div>
-                <Badge tone={p.role === "customer" ? "sky" : "gold"}>
-                  {p.role === "customer" ? "Pelanggan" : "Pemasok"}
+                <Badge tone={p.role === "customer" ? "sky" : p.role === "both" ? "cobalt" : "gold"}>
+                  {p.role === "customer"
+                    ? "Pelanggan"
+                    : p.role === "both"
+                      ? "Pelanggan & Pemasok"
+                      : "Pemasok"}
                 </Badge>
               </div>
 
@@ -160,8 +173,8 @@ export function PartnersPage() {
           {!editing && (
             <div>
               <p className="mb-1.5 text-xs font-semibold">Jenis Mitra</p>
-              <div className="grid grid-cols-2 gap-2">
-                {(["customer", "supplier"] as PartnerRole[]).map((r) => (
+              <div className="grid grid-cols-3 gap-2">
+                {(["customer", "supplier", "both"] as PartnerRole[]).map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -172,7 +185,7 @@ export function PartnersPage() {
                         : "border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]"
                     }`}
                   >
-                    {r === "customer" ? "Pelanggan (Customer)" : "Pemasok (Supplier)"}
+                    {r === "customer" ? "Pelanggan" : r === "supplier" ? "Pemasok" : "Keduanya"}
                   </button>
                 ))}
               </div>
