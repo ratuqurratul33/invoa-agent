@@ -253,6 +253,17 @@ async function main() {
   if (cmd === "verify") {
     await withClient(async (client, target) => {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const applied = await client.query("SELECT version FROM schema_migrations");
+      const versions = new Set(applied.rows.map((row) => row.version));
+      for (const file of fs.readdirSync(MIGRATIONS_DIR).filter((name) => name.endsWith(".sql"))) {
+        if (!versions.has(file)) throw new CliError("Migrasi belum tercatat: " + file);
+      }
+      const replay = await client.query(
+        `SELECT 1 FROM pg_index
+         WHERE indexrelid = to_regclass('public.idx_audit_confirmation_replay')
+           AND indrelid = 'public.audit_logs'::regclass AND indisvalid AND indisready`,
+      );
+      if (!replay.rowCount) throw new CliError("Indeks idx_audit_confirmation_replay belum siap.");
       const counts = await snapshotCounts(client, profileId);
 
       const cashRes = await client.query(
