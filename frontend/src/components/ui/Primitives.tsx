@@ -1,22 +1,22 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Inbox, Info, Loader2, RefreshCw, X } from "lucide-react";
 import type { ToastItem, UiMode } from "../../types/domain";
 
 export type BadgeTone = "cobalt" | "sky" | "gold" | "green" | "red" | "slate";
 
 const BADGE_CLASSES: Record<BadgeTone, string> = {
-  cobalt: "bg-cobalt/15 text-cobalt-400 border-cobalt/30 dark:text-[#93A4FF]",
-  sky: "bg-skyGlow/15 text-sky-700 border-skyGlow/35 dark:text-skyGlow",
-  gold: "bg-goldSpark/15 text-amber-700 border-goldSpark/35 dark:text-goldSpark",
-  green: "bg-emerald-500/15 text-emerald-700 border-emerald-500/35 dark:text-emerald-300",
-  red: "bg-rose-500/15 text-rose-700 border-rose-500/35 dark:text-rose-300",
-  slate: "bg-slate-500/12 text-slate-600 border-slate-400/30 dark:text-slate-300",
+  cobalt: "bg-cobalt/12 text-cobalt border-cobalt/25 dark:bg-cobalt/20 dark:text-[#93A4FF] dark:border-cobalt/35",
+  sky: "bg-sky-500/12 text-sky-700 border-sky-500/30 dark:bg-skyGlow/15 dark:text-skyGlow dark:border-skyGlow/35",
+  gold: "bg-amber-500/12 text-amber-700 border-amber-500/30 dark:bg-goldSpark/15 dark:text-goldSpark dark:border-goldSpark/35",
+  green: "bg-emerald-500/12 text-emerald-700 border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35",
+  red: "bg-rose-500/12 text-rose-700 border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35",
+  slate: "bg-slate-500/10 text-slate-600 border-slate-400/25 dark:text-slate-300 dark:border-slate-500/30",
 };
 
 export function Badge({ tone = "slate", children }: { tone?: BadgeTone; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${BADGE_CLASSES[tone]}`}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${BADGE_CLASSES[tone]}`}
     >
       {children}
     </span>
@@ -24,7 +24,6 @@ export function Badge({ tone = "slate", children }: { tone?: BadgeTone; children
 }
 
 export function PageHeader({
-  eyebrow,
   title,
   description,
   actions,
@@ -35,19 +34,110 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        {eyebrow && (
-          <p className="mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-skyGlow">
-            {eyebrow}
-          </p>
-        )}
+    <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
+      <div className="min-w-0 flex-1">
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-[26px]">{title}</h1>
         {description && (
-          <p className="mt-1 max-w-2xl text-sm text-[var(--invoa-muted)]">{description}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[var(--invoa-muted)]">
+            {description}
+          </p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap [&>*]:flex-1 lg:[&>*]:flex-none [&>*:only-child]:ml-auto [&>*:only-child]:flex-none">
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FilterPills<T extends string>({
+  items,
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  items: Array<{ id: T; label: string; count?: number }>;
+  value: T;
+  onChange: (next: T) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
+    >
+      {items.map((item) => {
+        const active = value === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-[0.97] ${
+              active
+                ? "border-cobalt bg-cobalt text-white shadow-sm"
+                : "border-[var(--invoa-border)] bg-[var(--invoa-surface)] text-[var(--invoa-muted)] hover:border-cobalt/45 hover:text-[var(--invoa-text)]"
+            }`}
+          >
+            <span>{item.label}</span>
+            {item.count !== undefined && (
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                  active
+                    ? "bg-white/20 text-white"
+                    : "bg-[var(--invoa-surface-alt)] text-[var(--invoa-muted)]"
+                }`}
+              >
+                {item.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function EmptyState({
+  title,
+  description,
+  actions,
+  imageSrc = "/assets/voa-mascot/voa-cream-02-invoice.png",
+  imageAlt = title,
+  compact = false,
+}: {
+  title: string;
+  description: string;
+  actions?: ReactNode;
+  imageSrc?: string;
+  imageAlt?: string;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={`invoa-card flex flex-col items-center justify-center px-5 text-center sm:px-6 ${
+        compact ? "min-h-[calc(100vh-18rem)] py-12 md:min-h-0" : "min-h-[calc(100vh-18rem)] py-14"
+      }`}
+    >
+      <img
+        src={imageSrc}
+        alt={imageAlt}
+        className="mx-auto mb-3 h-28 w-auto object-contain drop-shadow-md sm:h-32"
+      />
+      <h3 className="text-base font-extrabold tracking-tight">{title}</h3>
+      <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[var(--invoa-muted)]">
+        {description}
+      </p>
+      {actions && (
+        <div className="mt-5 flex w-full max-w-sm flex-col gap-2 sm:w-auto sm:max-w-none sm:flex-row sm:flex-wrap sm:justify-center sm:gap-2.5">
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
@@ -58,35 +148,44 @@ export function StatCard({
   sublabel,
   icon,
   accent = "cobalt",
+  labelAction,
 }: {
   label: string;
   value: string;
   sublabel?: string;
   icon: ReactNode;
   accent?: "cobalt" | "sky" | "gold" | "green" | "red";
+  labelAction?: ReactNode;
 }) {
   const accentRing = {
-    cobalt: "bg-cobalt/15 text-[#7B91FF]",
-    sky: "bg-skyGlow/15 text-skyGlow",
-    gold: "bg-goldSpark/15 text-goldSpark",
-    green: "bg-emerald-500/15 text-emerald-400",
-    red: "bg-rose-500/15 text-rose-400",
+    cobalt: "bg-cobalt/12 text-cobalt dark:bg-cobalt/20 dark:text-[#8CA0FF]",
+    sky: "bg-sky-500/12 text-sky-600 dark:bg-skyGlow/15 dark:text-skyGlow",
+    gold: "bg-amber-500/12 text-amber-600 dark:bg-goldSpark/15 dark:text-goldSpark",
+    green: "bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300",
+    red: "bg-rose-500/12 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300",
   }[accent];
 
   return (
-    <div className="invoa-card p-4 sm:p-5 transition hover:border-skyGlow/40">
-      <div className="flex items-start justify-between gap-3">
+    <div className="invoa-card p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-cobalt/35 hover:shadow-md sm:p-5">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-[var(--invoa-muted)]">{label}</p>
-          <p className="mt-1.5 text-xl font-extrabold tracking-tight tabular-nums sm:text-2xl">
+          <div className="flex items-center gap-1">
+            <p className="truncate text-[11px] font-medium text-[var(--invoa-muted)] sm:text-xs">{label}</p>
+            {labelAction}
+          </div>
+          <p className="mt-1.5 truncate text-base font-extrabold tracking-tight tabular-nums sm:text-xl xl:text-2xl">
             {value}
           </p>
         </div>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accentRing}`}>
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-10 sm:w-10 sm:rounded-xl ${accentRing}`}>
           {icon}
         </div>
       </div>
-      {sublabel && <p className="mt-2.5 text-xs text-[var(--invoa-muted)]">{sublabel}</p>}
+      {sublabel && (
+        <p className="mt-2 line-clamp-2 text-[10.5px] leading-snug text-[var(--invoa-muted)] sm:mt-2.5 sm:text-xs">
+          {sublabel}
+        </p>
+      )}
     </div>
   );
 }
@@ -143,7 +242,7 @@ export function StateGate({
         <p className="max-w-sm text-sm text-[var(--invoa-muted)]">
           Koneksi ke API backend terganggu. Data bisnis tetap aman — silakan coba muat ulang.
         </p>
-        <p className="rounded-md bg-rose-500/10 px-2.5 py-1 text-[11px] font-mono text-rose-300">
+        <p className="rounded-md bg-rose-500/10 px-2.5 py-1 text-[11px] font-mono text-rose-700 dark:text-rose-300">
           request_id: req_demo_err_503
         </p>
         {onRetry && (
@@ -174,6 +273,15 @@ export function Modal({
   maxWidth?: string;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
   if (!open) return null;
   return (
     <div

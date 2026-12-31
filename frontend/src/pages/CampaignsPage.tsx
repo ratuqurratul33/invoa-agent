@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Percent, Plus, Power, Tag } from "lucide-react";
 import { useApp } from "../data/demoStore";
 import { formatDateId, formatRupiah, todayIso } from "../utils/format";
-import { Badge, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
+import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
 
 export function CampaignsPage() {
   const { uiMode, setUiMode, campaigns, menus, addCampaign, toggleCampaignActive } = useApp();
@@ -13,16 +13,22 @@ export function CampaignsPage() {
   const [startDate, setStartDate] = useState(todayIso());
   const [endDate, setEndDate] = useState("2027-01-31");
 
-  async function handleSave(e: React.FormEvent) {
+  useEffect(() => {
+    if (menus.length > 0 && !menus.some((m) => m.id === menuId)) {
+      setMenuId(menus[0].id);
+    }
+  }, [menus, menuId]);
+
+  function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    if(await addCampaign({
+    addCampaign({
       name,
       menuId,
       discountRp: Math.max(100, Number(discountRp) || 0),
       startDate,
       endDate,
-    })===false)return;
+    });
     setName("");
     setOpen(false);
   }
@@ -30,7 +36,7 @@ export function CampaignsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="M18 • Promo Terkontrol"
+        eyebrow="Promo Terkontrol"
         title="Campaign & Diskon"
         description="Atur diskon per item menu sesuai periode aktif. Sistem menjamin 1 diskon efektif per item (tidak ditumpuk dengan diskon manual)."
         actions={
@@ -42,19 +48,32 @@ export function CampaignsPage() {
       />
 
       <StateGate mode={uiMode} onRetry={() => setUiMode("normal")}>
-        <div className="mb-4 rounded-xl border border-skyGlow/30 bg-skyGlow/10 p-3 text-xs text-sky-800 dark:text-skyGlow">
-          <strong>Aturan BR-12:</strong> Diskon campaign dan diskon manual tidak pernah digabung
-          pada item yang sama. Pajak opsional dihitung dari nilai setelah diskon.
+        <div className="mb-5 rounded-xl border border-cobalt/20 bg-cobalt/[0.06] p-3.5 text-xs text-[var(--invoa-text)] dark:border-skyGlow/30 dark:bg-skyGlow/10 dark:text-skyGlow">
+          <strong className="text-cobalt dark:text-skyGlow">Info Diskon:</strong> Diskon campaign
+          dan diskon manual tidak pernah digabung pada item yang sama. Pajak opsional dihitung dari
+          nilai setelah diskon.
         </div>
 
+        {campaigns.length === 0 ? (
+          <EmptyState
+            title="Belum ada campaign diskon"
+            description="Buat promo diskon per menu dengan batas periode aktif agar margin usaha tetap aman."
+            actions={
+              <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Buat Campaign Pertama
+              </button>
+            }
+          />
+        ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {campaigns.map((c) => {
             const menu = menus.find((m) => m.id === c.menuId);
             return (
-              <div key={c.id} className={`invoa-card p-5 ${!c.active ? "opacity-60" : ""}`}>
+              <div key={c.id} className={`invoa-card p-5 hover:border-cobalt/35 ${!c.active ? "opacity-60" : ""}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cobalt/15 text-skyGlow">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cobalt/12 text-cobalt dark:bg-cobalt/20 dark:text-skyGlow">
                       <Tag className="h-5 w-5" />
                     </div>
                     <div>
@@ -67,12 +86,12 @@ export function CampaignsPage() {
                   <Badge tone={c.active ? "green" : "slate"}>{c.active ? "Aktif" : "Nonaktif"}</Badge>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--invoa-surface-alt)] p-3 text-xs">
+                <div className="mt-4 flex items-center justify-between rounded-xl bg-[var(--invoa-surface-alt)] p-3 text-xs">
                   <span className="flex items-center gap-1.5 text-[var(--invoa-muted)]">
-                    <Percent className="h-3.5 w-3.5 text-goldSpark" />
+                    <Percent className="h-3.5 w-3.5 text-amber-600 dark:text-goldSpark" />
                     {formatDateId(c.startDate)} – {formatDateId(c.endDate)}
                   </span>
-                  <span className="text-sm font-extrabold text-emerald-400 tabular-nums">
+                  <span className="text-sm font-extrabold text-emerald-600 tabular-nums dark:text-emerald-400">
                     -{formatRupiah(c.discountRp)}/item
                   </span>
                 </div>
@@ -90,15 +109,16 @@ export function CampaignsPage() {
             );
           })}
         </div>
+        )}
       </StateGate>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Buat Campaign Baru">
         <form onSubmit={handleSave} className="space-y-3">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold">Nama Campaign *</span>
-            <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="invoa-input" placeholder="Promo Gajian Mochi" />
+            <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="invoa-input" placeholder="Promo Akhir Bulan" />
           </label>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Menu Sasaran</span>
               <select value={menuId} onChange={(e) => setMenuId(e.target.value)} className="invoa-input">

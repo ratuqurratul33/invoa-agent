@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Ban,
   CheckCircle2,
@@ -14,7 +14,7 @@ import {
 import { useApp } from "../data/demoStore";
 import type { Invoice, InvoiceLine, InvoiceStatus } from "../types/domain";
 import { formatDateId, formatRupiah, todayIso } from "../utils/format";
-import { Badge, Modal, PageHeader, StateGate, type BadgeTone } from "../components/ui/Primitives";
+import { Badge, EmptyState, FilterPills, Modal, PageHeader, StateGate, type BadgeTone } from "../components/ui/Primitives";
 import { CsvImportModal } from "../components/CsvImportModal";
 
 const STATUS_BADGE: Record<InvoiceStatus, { label: string; tone: BadgeTone }> = {
@@ -28,7 +28,7 @@ export function InvoicesPage() {
   const {
     uiMode,
     setUiMode,
-    profile,remote,notify,
+    profile,
     partners,
     menus,
     campaigns,
@@ -46,25 +46,15 @@ export function InvoicesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
-  const [payAccountId, setPayAccountId] = useState(cashAccounts[0]?.id??"");
+  const [payAccountId, setPayAccountId] = useState("cash_kas_utama");
   const [pdfTarget, setPdfTarget] = useState<{ kind: "invoice" | "receipt"; invoice: Invoice } | null>(null);
 
   // Draft form state (preserved even while adding inline Mitra!)
-  const [customerId, setCustomerId] = useState(partners.find(p=>(p.role==="customer"||p.role==="both")&&p.active)?.id??"");
+  const [customerId, setCustomerId] = useState("");
   const [dueDate, setDueDate] = useState(todayIso());
   const [applyTax, setApplyTax] = useState(profile.taxEnabled);
   const [cashSaleMode, setCashSaleMode] = useState(false);
-  const [lines, setLines] = useState<InvoiceLine[]>(remote?[]:[
-    {
-      menuId: "menu_mochi_original",
-      name: "Mochi Original Box",
-      qty: 2,
-      unitPriceRp: 20000,
-      campaignDiscountRp: 2000,
-      manualDiscountRp: 0,
-      discountSource: "none",
-    },
-  ]);
+  const [lines, setLines] = useState<InvoiceLine[]>([]);
 
   // Inline "+ Tambah Mitra" mini modal inside draft
   const [inlinePartnerOpen, setInlinePartnerOpen] = useState(false);
@@ -73,6 +63,21 @@ export function InvoicesPage() {
 
   const customers = partners.filter((p) => (p.role === "customer" || p.role === "both") && p.active);
   const filtered = invoices.filter((i) => statusFilter === "all" || i.status === statusFilter);
+
+  // Keep customerId & payAccountId synced to first valid option (QA-01 fix)
+  useEffect(() => {
+    if (customers.length > 0 && !customers.some((c) => c.id === customerId)) {
+      setCustomerId(customers[0].id);
+    } else if (customers.length === 0 && customerId) {
+      setCustomerId("");
+    }
+  }, [customers, customerId]);
+
+  useEffect(() => {
+    if (cashAccounts.length > 0 && !cashAccounts.some((a) => a.id === payAccountId)) {
+      setPayAccountId(cashAccounts[0].id);
+    }
+  }, [cashAccounts, payAccountId]);
 
   const draftSubtotal = lines.reduce((s, l) => s + l.qty * l.unitPriceRp, 0);
   const draftDiscount = lines.reduce((s, l) => {
@@ -115,15 +120,13 @@ export function InvoicesPage() {
       phone: newPartnerPhone || "-",
     });
     // Preserves draft lines & immediately selects the newly created partner!
-    if(!created)return;
-    setCustomerId(created.id);
+    if (created) setCustomerId(created.id);
     setNewPartnerName("");
     setNewPartnerPhone("");
     setInlinePartnerOpen(false);
   }
 
   async function handleCreateSubmit(issueNow: boolean) {
-    if(!lines.length||!customerId||!dueDate)return notify("error","Lengkapi pelanggan, tanggal dan item invoice.");
     const res = await createInvoice({
       customerId,
       dueDate,
@@ -132,21 +135,7 @@ export function InvoicesPage() {
       issueNow,
       cashSaleAccountId: cashSaleMode ? payAccountId : undefined,
     });
-    if (res.ok) {setCreateOpen(false);if(remote)setLines([]);}
-  }
-  async function openPdf(kind:"invoice"|"receipt",invoice:Invoice){
-    if(!remote)return setPdfTarget({kind,invoice});
-    const id=kind==="invoice"?invoice.id:invoice.receiptId;
-    if(!id)return notify("error","ID kwitansi belum tersedia.");
-    try{
-      const blob=await remote.api.http.pdf("/api/v1/"+(kind==="invoice"?"invoices":"receipts")+"/"+encodeURIComponent(id)+"/pdf");
-      const url=URL.createObjectURL(blob);
-      const link=document.createElement("a");
-      link.href=url;
-      link.download=kind+"-"+invoice.number+".pdf";
-      link.click();
-      setTimeout(()=>URL.revokeObjectURL(url),30000);
-    }catch{notify("error","PDF gagal diunduh. Coba lagi.");}
+    if (res.ok) setCreateOpen(false);
   }
 
   const activeReceipt = pdfTarget
@@ -156,7 +145,7 @@ export function InvoicesPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="M07–M09 • Transaksi Penjualan"
+        eyebrow="Transaksi Penjualan"
         title="Invoice & Kwitansi"
         description="Invoice terbit tidak menambah kas sampai pembayaran penuh dikonfirmasi. Diskon berlaku 1 sumber per item (campaign atau manual, tidak menumpuk)."
         actions={
@@ -174,34 +163,60 @@ export function InvoicesPage() {
       />
 
       <StateGate mode={uiMode} onRetry={() => setUiMode("normal")}>
-        <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-[var(--invoa-border)] bg-[var(--invoa-surface)] p-1 w-fit">
-          {(["all", "draft", "unpaid", "paid", "cancelled"] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatusFilter(s)}
-              className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition ${
-                statusFilter === s
-                  ? "bg-cobalt text-white"
-                  : "text-[var(--invoa-muted)] hover:text-[var(--invoa-text)]"
-              }`}
-            >
-              {s === "all" ? "Semua" : STATUS_BADGE[s].label}
-            </button>
-          ))}
+        <div className="mb-5">
+          <FilterPills
+            ariaLabel="Filter status invoice"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            items={(["all", "draft", "unpaid", "paid", "cancelled"] as const).map((s) => ({
+              id: s,
+              label: s === "all" ? "Semua" : STATUS_BADGE[s].label,
+              count: s === "all" ? invoices.length : invoices.filter((i) => i.status === s).length,
+            }))}
+          />
         </div>
 
         <div className="space-y-3">
-          {filtered.map((inv) => {
+          {filtered.length === 0 ? (
+            <EmptyState
+              title={invoices.length === 0 ? "Belum ada invoice" : "Tidak ada invoice di status ini"}
+              description={
+                invoices.length === 0
+                  ? "Buat invoice pertama Anda untuk mulai mencatat tagihan pelanggan, atau impor riwayat invoice dari CSV."
+                  : "Ubah filter status di atas atau buat invoice baru."
+              }
+              actions={
+                <>
+                  <button
+                    type="button"
+                    className="invoa-btn invoa-btn-primary"
+                    onClick={() => setCreateOpen(true)}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Buat Invoice Pertama
+                  </button>
+                  <button
+                    type="button"
+                    className="invoa-btn invoa-btn-secondary"
+                    onClick={() => setCsvOpen(true)}
+                  >
+                    <FileSpreadsheet className="h-4 w-4" />
+                    Impor CSV
+                  </button>
+                </>
+              }
+            />
+          ) : (
+            filtered.map((inv) => {
             const st = STATUS_BADGE[inv.status];
             return (
-              <div key={inv.id} className="invoa-card p-4 sm:p-5">
+              <div key={inv.id} className="invoa-card p-4 sm:p-5 hover:border-cobalt/35">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-extrabold tracking-tight">{inv.number}</h3>
                       <Badge tone={st.tone}>{st.label}</Badge>
-                      {inv.isHistorical && <Badge tone="slate">Historis (BR-15)</Badge>}
+                      {inv.isHistorical && <Badge tone="slate">Historis</Badge>}
                     </div>
                     <p className="mt-1 text-xs text-[var(--invoa-muted)]">
                       {inv.customerName} • {formatDateId(inv.date)} • Jatuh tempo {formatDateId(inv.dueDate)}
@@ -210,7 +225,7 @@ export function InvoicesPage() {
                   <div className="text-left sm:text-right">
                     <p className="text-lg font-extrabold tabular-nums">{formatRupiah(inv.totalRp)}</p>
                     {inv.discountTotalRp > 0 && (
-                      <p className="text-[11px] text-emerald-400">
+                      <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                         Hemat diskon {formatRupiah(inv.discountTotalRp)}
                       </p>
                     )}
@@ -218,7 +233,7 @@ export function InvoicesPage() {
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--invoa-border)] pt-3">
-                  {!remote && inv.status === "draft" && (
+                  {inv.status === "draft" && (
                     <button
                       type="button"
                       className="invoa-btn invoa-btn-primary min-h-[38px] px-3 text-xs"
@@ -233,7 +248,7 @@ export function InvoicesPage() {
                       type="button"
                       className="invoa-btn invoa-btn-primary min-h-[38px] px-3 text-xs"
                       onClick={() => {
-                        setPayAccountId(cashAccounts[0]?.id??"");
+                        setPayAccountId("cash_kas_utama");
                         setPayTarget(inv);
                       }}
                     >
@@ -244,7 +259,7 @@ export function InvoicesPage() {
                   <button
                     type="button"
                     className="invoa-btn invoa-btn-secondary min-h-[38px] px-3 text-xs"
-                    onClick={() => openPdf("invoice",inv)}
+                    onClick={() => setPdfTarget({ kind: "invoice", invoice: inv })}
                   >
                     <FileText className="h-3.5 w-3.5" /> PDF Invoice
                   </button>
@@ -252,8 +267,8 @@ export function InvoicesPage() {
                   {inv.status === "paid" && (
                     <button
                       type="button"
-                      className="invoa-btn invoa-btn-secondary min-h-[38px] px-3 text-xs text-emerald-400"
-                      onClick={() => openPdf("receipt",inv)}
+                      className="invoa-btn invoa-btn-secondary min-h-[38px] px-3 text-xs text-emerald-700 dark:text-emerald-400"
+                      onClick={() => setPdfTarget({ kind: "receipt", invoice: inv })}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> PDF Kwitansi
                     </button>
@@ -262,7 +277,7 @@ export function InvoicesPage() {
                   {(inv.status === "draft" || inv.status === "unpaid") && (
                     <button
                       type="button"
-                      className="invoa-btn invoa-btn-ghost min-h-[38px] px-3 text-xs text-rose-400"
+                      className="invoa-btn invoa-btn-ghost min-h-[38px] px-3 text-xs text-rose-600 dark:text-rose-400"
                       onClick={() => cancelInvoice(inv.id)}
                     >
                       <Ban className="h-3.5 w-3.5" /> Batalkan
@@ -271,7 +286,8 @@ export function InvoicesPage() {
                 </div>
               </div>
             );
-          })}
+            })
+          )}
         </div>
       </StateGate>
 
@@ -291,9 +307,9 @@ export function InvoicesPage() {
                 <button
                   type="button"
                   onClick={() => setInlinePartnerOpen(true)}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-skyGlow hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-cobalt hover:underline dark:text-skyGlow"
                 >
-                  <UserPlus className="h-3.5 w-3.5" /> + Tambah Mitra
+                  <UserPlus className="h-3.5 w-3.5" /> Tambah Mitra
                 </button>
               </div>
               <select
@@ -301,11 +317,15 @@ export function InvoicesPage() {
                 onChange={(e) => setCustomerId(e.target.value)}
                 className="invoa-input"
               >
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.phone})
-                  </option>
-                ))}
+                {customers.length === 0 ? (
+                  <option value="">Belum ada pelanggan — klik Tambah Mitra</option>
+                ) : (
+                  customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.phone})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -324,26 +344,31 @@ export function InvoicesPage() {
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold">Item Menu</p>
-              <button type="button" className="text-xs font-semibold text-skyGlow" onClick={addLine}>
+              <button type="button" className="text-xs font-semibold text-cobalt hover:underline dark:text-skyGlow" onClick={addLine}>
                 + Tambah Baris
               </button>
             </div>
+
+            {lines.length === 0 && (
+              <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/50 px-4 py-5 text-center text-xs text-[var(--invoa-muted)]">
+                {menus.length === 0
+                  ? "Belum ada menu terdaftar. Tambahkan menu terlebih dahulu di halaman Menu & HPP."
+                  : "Belum ada item. Klik \"+ Tambah Baris\" untuk memasukkan menu ke invoice."}
+              </div>
+            )}
 
             {lines.map((line, idx) => (
               <div key={idx} className="invoa-card-alt space-y-2.5 p-3">
                 <div className="grid grid-cols-12 gap-2">
                   <div className="col-span-7">
-                    {remote?<select aria-label="Menu" className="invoa-input text-xs" value={line.menuId} onChange={e=>{
-                      const menu=menus.find(m=>m.id===e.target.value);
-                      if(menu)setLines(prev=>prev.map((l,i)=>i===idx?{...l,menuId:menu.id,name:menu.name,unitPriceRp:menu.sellingPriceRp,discountSource:"none",manualDiscountRp:0,campaignDiscountRp:campaigns.find(c=>c.active&&c.menuId===menu.id)?.discountRp??0}:l));
-                    }}>{menus.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>:<input
+                    <input
                       type="text"
                       value={line.name}
                       onChange={(e) =>
                         setLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
                       }
                       className="invoa-input text-xs"
-                    />}
+                    />
                   </div>
                   <div className="col-span-3">
                     <input
@@ -424,12 +449,11 @@ export function InvoicesPage() {
             <label className="invoa-card-alt flex cursor-pointer items-center gap-2.5 p-3 text-xs font-semibold">
               <input
                 type="checkbox"
-                disabled={!!remote}
                 checked={cashSaleMode}
                 onChange={(e) => setCashSaleMode(e.target.checked)}
                 className="h-4 w-4 accent-cobalt"
               />
-              {remote?"Tunai langsung belum tersedia":"Transaksi Tunai Langsung (1x Lunas)"}
+              Transaksi Tunai Langsung (1× Lunas)
             </label>
           </div>
 
@@ -482,13 +506,13 @@ export function InvoicesPage() {
                 Simpan Draft
               </button>
             )}
-            {!remote && <button
+            <button
               type="button"
               className="invoa-btn invoa-btn-primary"
               onClick={() => handleCreateSubmit(true)}
             >
               {cashSaleMode ? "Simpan Tunai & Buat Kwitansi" : "Terbitkan Invoice"}
-            </button>}
+            </button>
           </div>
         </div>
       </Modal>
@@ -584,10 +608,9 @@ export function InvoicesPage() {
               <button
                 type="button"
                 className="invoa-btn invoa-btn-primary"
-                disabled={!payAccountId}
-                onClick={async () => {
-                  const result=await payInvoice(payTarget.id, payAccountId);
-                  if(result.ok)setPayTarget(null);
+                onClick={() => {
+                  payInvoice(payTarget.id, payAccountId);
+                  setPayTarget(null);
                 }}
               >
                 Konfirmasi Lunas
@@ -602,7 +625,7 @@ export function InvoicesPage() {
         open={Boolean(pdfTarget)}
         onClose={() => setPdfTarget(null)}
         title={pdfTarget?.kind === "receipt" ? "Pratinjau PDF Kwitansi" : "Pratinjau PDF Invoice"}
-        subtitle="Siap dihubungkan ke generator PDF Rust (api.pdf PR #21)"
+        subtitle="Siap dicetak atau disimpan sebagai berkas PDF."
         maxWidth="max-w-lg"
       >
         {pdfTarget && (
