@@ -42,6 +42,16 @@ test("migrations, read-only verification, demo reset and replay index", async (t
   const count = async () =>
     Number((await db.query("SELECT count(*) FROM business_profiles")).rows[0].count);
   await Promise.all([cli("migrate"), cli("migrate")]);
+  await t.test("schema readiness does not require a seed and detects a missing migration", async () => {
+    await cli("schema");
+    await db.query("UPDATE schema_migrations SET version='hidden' WHERE version='0002_confirmation_replay.sql'");
+    try {
+      await assert.rejects(cli("schema"), /0002_confirmation_replay/);
+    } finally {
+      await db.query("UPDATE schema_migrations SET version='0002_confirmation_replay.sql' WHERE version='hidden'");
+    }
+    assert.equal(await count(), 0);
+  });
   await t.test("verification on an empty database cannot populate it", async () => {
     await assert.rejects(cli("verify"));
     assert.equal(await count(), 0);
