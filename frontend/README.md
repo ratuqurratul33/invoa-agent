@@ -1,5 +1,7 @@
 # INVOA Agent
 
+Untuk build Vercel, gunakan [panduan preview](../docs/deployment-preview.md) dari root repositori.
+
 ## Menjalankan aplikasi
 
 Gunakan Node.js 22.20 seperti CI. Jalankan dari root repositori. Build memerlukan akses ke `modules/frontend-integration/src`. Tes juga membaca contoh kontrak di `docs` dan `modules`.

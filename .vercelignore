@@ -1,0 +1,9 @@
+**/.env
+**/.env.*
+**/.neon
+**/.neon/**
+**/node_modules/**
+**/target/**
+**/dist/**
+backend/
+src/

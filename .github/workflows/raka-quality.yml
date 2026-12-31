@@ -62,7 +62,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm test
-          npm run build
+          VERCEL_ENV=preview VITE_APP_ENV=demo npm run build:vercel
       - name: Prepare Rust
         run: |
           rustup default stable
