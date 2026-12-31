@@ -10,6 +10,7 @@ import { CsvImportModal } from "../components/CsvImportModal";
 export function ExpensesPage() {
   const { profile,remote,uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
   const [csvOpen, setCsvOpen] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [manualOpen, setManualOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
 
@@ -53,6 +54,7 @@ export function ExpensesPage() {
 
   async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setSaveError("");
     const res = await recordExpense({
       kind,
       title:
@@ -72,7 +74,7 @@ export function ExpensesPage() {
     if (res.ok) {
       setManualOpen(false);
       setTitle("");
-    }
+    } else if (remote) setSaveError(res.message);
   }
 
   async function handleOcrConfirm() {
@@ -118,7 +120,7 @@ export function ExpensesPage() {
                 setQtyKg("");
                 setAmountRp("");
               }
-              setManualOpen(true);
+              setSaveError(""); setManualOpen(true);
             }}>
               <Plus className="h-4 w-4" />
               Catat Pengeluaran
@@ -176,7 +178,7 @@ export function ExpensesPage() {
 
       {/* Manual Expense / Purchase Modal */}
       <Modal open={manualOpen} onClose={() => setManualOpen(false)} title="Catat Pengeluaran / Pembelian">
-        <form onSubmit={handleManualSubmit} className="space-y-3.5">
+        <form onChange={() => setSaveError("")} onSubmit={handleManualSubmit} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-2">
             {(["purchase", "operational"] as const).map((k) => (
               <button
@@ -269,6 +271,7 @@ export function ExpensesPage() {
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setManualOpen(false)}>Batal</button>
+            {saveError && <p role="alert">{saveError}</p>}
             <button type="submit" className="invoa-btn invoa-btn-primary">Simpan Pengeluaran</button>
           </div>
         </form>
@@ -314,7 +317,7 @@ export function ExpensesPage() {
                 setAccountId(cashAccounts.find(a => a.active && a.id === scanResult.cash_account_id)?.id ?? "");
                 setQtyKg(item && scaled > 0 ? String(scaled / (item.baseUnit === "pcs" ? 1000 : 1000000)) : "");
                 setScanResult(undefined);
-                setOcrOpen(false);setManualOpen(true);
+                setOcrOpen(false);setSaveError(""); setManualOpen(true);
               }}>Lengkapi di formulir</button>
             </div>}
           </section>:!ocrLoaded ? (

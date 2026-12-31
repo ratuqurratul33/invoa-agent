@@ -223,10 +223,12 @@ test("loadSnapshot accepts role both and deduplicates partners returned by custo
 
   const snap = await loadSnapshot(api, new AbortController().signal, false);
   assert.equal(snap.partners.length, 4);
-  assert.deepEqual(
-    Object.fromEntries(snap.partners.map((p) => [p.id, p.role])),
-    { p_cust: "customer", p_both: "both", p_overlap: "both", p_supp: "supplier" },
-  );
+  assert.deepEqual(Object.fromEntries(snap.partners.map((p) => [p.id, p.role])), {
+    p_cust: "customer",
+    p_both: "both",
+    p_overlap: "both",
+    p_supp: "supplier",
+  });
 });
 
 test("OCR keeps the scoped receipt and base quantity for manual review without posting a purchase", async () => {
@@ -234,7 +236,7 @@ test("OCR keeps the scoped receipt and base quantity for manual review without p
     await readFile("../modules/ocr-csv/contracts/ocr-csv-contract.json", "utf8"),
   ).ocr_purchase_preview_example;
   const file = new File(["fixture"], "bon.png", { type: "image/png" });
-  const api = client(url => {
+  const api = client((url) => {
     assert.ok(url.endsWith("/ocr/receipts"));
     return ok(fixture);
   });
@@ -245,4 +247,74 @@ test("OCR keeps the scoped receipt and base quantity for manual review without p
   assert.equal(draft.supplier_id, "partner_supp_jaya");
   assert.equal(draft.quantity_base_scaled, 10000000);
   assert.equal(draft.cash_account_id, "cash_kas_utama");
+});
+
+test("a lost purchase does not block invoice payment or lose its retry key", async () => {
+  const calls = [];
+  const api = client((url, init) => {
+    calls.push([url, init.headers.get("Idempotency-Key"), init.body]);
+    if (calls.length === 1) throw Error("lost");
+    return ok({ id: "saved" });
+  });
+  const purchase = () => api.write("purchases", { amount_rp: 100000 });
+  await assert.rejects(purchase(), { code: "NETWORK" });
+  await api.pay("inv1", "cash", "TUNAI");
+  await assert.rejects(api.write("purchases", { amount_rp: 200000 }), {
+    code: "DUPLICATE_REQUEST",
+  });
+  await purchase();
+  assert.deepEqual(calls[0], calls[2]);
+  assert.equal(calls.length, 3);
+});
+
+test("insufficient cash shows the required amount and labels the last known balance", async () => {
+  const api = client(() =>
+    Response.json({ errors: [{ code: "INSUFFICIENT_CASH" }] }, { status: 422 }),
+  );
+  const { expenseError } = await import("./src/data/backend.ts");
+  await assert.rejects(api.write("expenses", { amount_rp: 100000 }), (error) => {
+    const message = expenseError(error, 100000, 20000);
+    assert.match(message, /100.000/);
+    assert.match(message, /20.000/);
+    assert.match(message, /80.000/);
+    return true;
+  });
+});
+
+test("invoice filter can reach paid invoices beyond the first API page", async () => {
+  const invoice = {
+    number: "INV",
+    customer_id: "c",
+    customer_name: "Sari",
+    date: "2026-12-01",
+    due_date: "2026-12-10",
+    lines: [],
+    subtotal_rp: 100,
+    discount_total_rp: 0,
+    tax_pct: 0,
+    tax_rp: 0,
+    total_rp: 100,
+    is_historical: false,
+    created_at: "2026-12-01",
+  };
+  const api = client((url) => {
+    const page = url.endsWith("?page=2") ? 2 : 1;
+    return ok({
+      items: [{ ...invoice, id: String(page), status: page === 2 ? "LUNAS" : "unpaid" }],
+      page,
+      total_pages: 2,
+    });
+  });
+  const { readInvoices } = await import("./src/data/snapshot.ts");
+  const rows = await readInvoices(api, new AbortController().signal);
+  assert.deepEqual(
+    rows.map((i) => i.status),
+    ["unpaid", "paid"],
+  );
+  await assert.rejects(
+    readInvoices(
+      client(() => ok({ items: [], page: 1, total_pages: 2 })),
+      new AbortController().signal,
+    ),
+  );
 });

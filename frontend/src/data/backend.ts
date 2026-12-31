@@ -3,6 +3,7 @@ import {
   ApiFailure,
   type ApiConfig,
 } from "../../../modules/frontend-integration/src/api.ts";
+import { formatRupiah } from "../utils/format.ts";
 import { z } from "zod";
 
 export function data(body: unknown) {
@@ -14,10 +15,27 @@ export const segment = (id: string) => {
   return encodeURIComponent(id);
 };
 
+export function expenseError(error: unknown, amount: number, balance?: number) {
+  if (!(error instanceof ApiFailure) || error.code !== "INSUFFICIENT_BALANCE") return;
+  const required = `Saldo tidak cukup. Dibutuhkan ${formatRupiah(amount)}.`;
+  if (balance === undefined || balance >= amount) return required + " Periksa saldo terbaru.";
+  return (
+    required +
+    ` Saldo terakhir ${formatRupiah(balance)}, selisih ${formatRupiah(amount - balance)}.`
+  );
+}
+
 export function connect(config: ApiConfig) {
   const http = createApi(config);
   let active = false;
-  let uncertain: { signature: string; key: string; payload: Record<string, unknown> } | undefined;
+  const pending = new Map<
+    string,
+    {
+      signature: string;
+      key: string;
+      payload: Record<string, unknown>;
+    }
+  >();
   async function write(
     path: string,
     input: Record<string, unknown>,
@@ -26,6 +44,9 @@ export function connect(config: ApiConfig) {
     key?: string,
   ) {
     if (active) throw new ApiFailure("DUPLICATE_REQUEST");
+    // A pending write only protects its own operation. CSV batches already have stable keys.
+    const operation = JSON.stringify([path, method, key]);
+    const uncertain = pending.get(operation);
     const signature = JSON.stringify([path, method, input]);
     if (uncertain && uncertain.signature !== signature) throw new ApiFailure("DUPLICATE_REQUEST");
     const request = uncertain ?? {
@@ -36,15 +57,15 @@ export function connect(config: ApiConfig) {
     active = true;
     try {
       const result = await http[method]("/api/v1/" + path, request.payload, entity, request.key);
-      uncertain = undefined;
+      pending.delete(operation);
       return result;
     } catch (e) {
       if (
         !(e instanceof ApiFailure) ||
         ["NETWORK", "TIMEOUT", "INVALID_RESPONSE", "INTERNAL_ERROR"].includes(e.code)
       )
-        uncertain = request;
-      else uncertain = undefined;
+        pending.set(operation, request);
+      else pending.delete(operation);
       throw e;
     } finally {
       active = false;

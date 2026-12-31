@@ -14,6 +14,14 @@ Acuan audit adalah main `622785c`, [issue #9](https://github.com/ratuqurratul33/
 
 Keempat temuan setelah P0 berasal dari penelusuran kode. Untuk menyelesaikan #9, uji juga dampak pembelian ke stok, simulasi HPP tanpa mengubah harga aktif, pembayaran penuh, PDF, campaign, pajak, panel VOA dan pembaruan setelah refresh dengan API sebenarnya.
 
+## Tindak lanjut frontend setelah audit
+
+- P1 transaksi. Respons pembelian yang hilang tidak lagi memblokir pembayaran invoice lain. Tes memastikan percobaan ulang pembelian mempertahankan isi dan kunci. Perubahan isi pada operasi yang sama masih ditahan sebagai perlindungan. Rekonsiliasi otomatis memerlukan status transaksi dari server.
+- P1 invoice. UI memuat seluruh halaman sesuai [asumsi paginasi](../../frontend/README.md), menerapkan filter lalu menampilkan sepuluh baris per halaman. Format metadata masih perlu dikonfirmasi.
+- P2 saldo. Form pembelian dan pengeluaran menampilkan nominal yang dibutuhkan, saldo terakhir dan selisih bila saldo terakhir kurang. Nilai terakhir mungkin berubah sebelum transaksi diproses.
+- Uji browser dengan HTTP simulasi pada 360, 390 dan 1280 px menemukan invoice lunas di halaman kedua dan menampilkan selisih Rp80.000 untuk pengeluaran Rp100.000 dengan saldo terakhir Rp20.000.
+- P1 konfirmasi OCR tetap menunggu kontrak API. Belum ada perubahan backend.
+
 ## Bukti lokal pada branch tindak lanjut
 
 - #12 memeriksa profile_id pratinjau CSV dan OCR. Bon sintetis mengisi formulir manual dengan pemasok, bahan, jumlah, tanggal, nomor dan akun kas. Pilihan yang tidak cocok perlu dilengkapi pengguna. Di browser 360, 390 dan 1280 px, koreksi 10 kg menjadi 9 kg mengirim 9.000 g setelah pengguna menyimpan. Pengujian memakai hasil OCR simulasi.

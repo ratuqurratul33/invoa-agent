@@ -72,7 +72,12 @@ export function InvoicesPage() {
   const [newPartnerPhone, setNewPartnerPhone] = useState("");
 
   const customers = partners.filter((p) => (p.role === "customer" || p.role === "both") && p.active);
+  const [page, setPage] = useState(1);
   const filtered = invoices.filter((i) => statusFilter === "all" || i.status === statusFilter);
+  const pageSize = 10;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const current = Math.min(page, pages);
+  const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
 
   const draftSubtotal = lines.reduce((s, l) => s + l.qty * l.unitPriceRp, 0);
   const draftDiscount = lines.reduce((s, l) => {
@@ -179,7 +184,7 @@ export function InvoicesPage() {
             <button
               key={s}
               type="button"
-              onClick={() => setStatusFilter(s)}
+              onClick={() => { setStatusFilter(s); setPage(1); }}
               className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition ${
                 statusFilter === s
                   ? "bg-cobalt text-white"
@@ -192,7 +197,8 @@ export function InvoicesPage() {
         </div>
 
         <div className="space-y-3">
-          {filtered.map((inv) => {
+          {!visible.length && <p role="status">Belum ada invoice dengan status ini.</p>}
+          {visible.map((inv) => {
             const st = STATUS_BADGE[inv.status];
             return (
               <div key={inv.id} className="invoa-card p-4 sm:p-5">
@@ -273,6 +279,15 @@ export function InvoicesPage() {
             );
           })}
         </div>
+        {pages > 1 && (
+          <nav aria-label="Halaman invoice" className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button className="invoa-btn invoa-btn-secondary" disabled={current === 1}
+              onClick={() => setPage(current - 1)}>Sebelumnya</button>
+            <span aria-live="polite">{current} dari {pages}</span>
+            <button className="invoa-btn invoa-btn-secondary" disabled={current === pages}
+              onClick={() => setPage(current + 1)}>Berikutnya</button>
+          </nav>
+        )}
       </StateGate>
 
       {/* Create Invoice Modal */}

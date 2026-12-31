@@ -128,6 +128,47 @@ export function camel(value: unknown): unknown {
   );
 }
 
+const invoicePage = z.union([
+  z.array(invoice).transform((items) => ({ items, page: 1, totalPages: 1 })),
+  z.object({
+    items: z.array(invoice),
+    page: z.int().positive().default(1),
+    totalPages: z.int().nonnegative().max(100).default(1),
+  }),
+]);
+
+// Dashboard totals and status filters both depend on a complete invoice list.
+export async function readInvoices(api: Backend, signal: AbortSignal) {
+  const rows: z.infer<typeof invoice>[] = [];
+  const seen = new Set<string>();
+  let pages = 1;
+  for (let page = 1; page <= pages; page++) {
+    const path = "/api/v1/invoices" + (page === 1 ? "" : "?page=" + page);
+    const result = await api.http.read(
+      path,
+      (body) => {
+        const value = invoicePage.parse(camel(data(body)));
+        if (
+          value.page !== page ||
+          (page > 1 && value.totalPages !== pages) ||
+          (!value.items.length && value.totalPages > 1) ||
+          (value.items.length && !value.totalPages)
+        )
+          throw Error("Invalid invoice pagination");
+        for (const item of value.items) {
+          if (seen.has(item.id)) throw Error("Duplicate invoice across pages");
+          seen.add(item.id);
+        }
+        return value;
+      },
+      signal,
+    );
+    pages = result.totalPages;
+    rows.push(...result.items);
+  }
+  return rows;
+}
+
 export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: boolean) {
   const read = <T>(path: string, schema: z.ZodType<T>) =>
     api.http.read("/api/v1/" + path, (body) => schema.parse(camel(data(body))), signal);
@@ -159,7 +200,7 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     list("ingredients", ingredient),
     list("menus", menu),
     list("campaigns", campaign),
-    list("invoices", invoice),
+    readInvoices(api, signal),
     list("expenses", expense),
     read("settings/tax", tax),
     settings ? list("audit-logs", audit) : [],
