@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { readHpp } from "./src/data/hpp.ts";
 import { agent } from "./src/data/agent.ts";
 import { loadSnapshot, invoiceStatus } from "./src/data/snapshot.ts";
-import { previewCsv, confirmCsv } from "./src/data/imports.ts";
+import { previewCsv, confirmCsv, scan } from "./src/data/imports.ts";
 import { createPanel } from "../modules/frontend-integration/src/panel.ts";
 
 test("payment after a lost response reuses the same request and key, even on double click", async () => {
@@ -104,7 +104,9 @@ test("CSV confirms only reviewed server ID and version, excluding customer cells
     request = init;
     return ok({ batch_id: fixture.batch_id, status: "confirmed" });
   });
-  const preview = await previewCsv(api, new File(["data"], "invoice.csv"), "invoice");
+  const file = new File(["data"], "invoice.csv");
+  await assert.rejects(previewCsv(api, file, "invoice", "other"), /profil/);
+  const preview = await previewCsv(api, file, "invoice", fixture.profile_id);
   assert.equal(request, undefined);
   await confirmCsv(api, preview);
   assert.deepEqual(JSON.parse(request.body), { batch_id: "batch_inv_01", expected_version: 1 });
@@ -225,4 +227,22 @@ test("loadSnapshot accepts role both and deduplicates partners returned by custo
     Object.fromEntries(snap.partners.map((p) => [p.id, p.role])),
     { p_cust: "customer", p_both: "both", p_overlap: "both", p_supp: "supplier" },
   );
+});
+
+test("OCR keeps the scoped receipt and base quantity for manual review without posting a purchase", async () => {
+  const fixture = JSON.parse(
+    await readFile("../modules/ocr-csv/contracts/ocr-csv-contract.json", "utf8"),
+  ).ocr_purchase_preview_example;
+  const file = new File(["fixture"], "bon.png", { type: "image/png" });
+  const api = client(url => {
+    assert.ok(url.endsWith("/ocr/receipts"));
+    return ok(fixture);
+  });
+  await assert.rejects(scan(api, file, "other"), /profil/);
+  const draft = await scan(api, file, fixture.profile_id);
+  assert.equal(draft.receipt_number, "TBJ-20261224-01");
+  assert.equal(draft.ingredient_id, "ing_gula");
+  assert.equal(draft.supplier_id, "partner_supp_jaya");
+  assert.equal(draft.quantity_base_scaled, 10000000);
+  assert.equal(draft.cash_account_id, "cash_kas_utama");
 });

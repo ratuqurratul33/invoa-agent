@@ -44,7 +44,7 @@ export function CsvImportModal({
   onClose: () => void;
   dataset: CsvDataset;
 }) {
-  const { remote,cashAccounts, notify, importHistoricalInvoices, addPartner, addIngredient } = useApp();
+  const { profile,remote,cashAccounts, notify, importHistoricalInvoices, addPartner, addIngredient } = useApp();
   const [preview, setPreview] = useState<CsvPreviewResult | null>(null);
   const [rawName, setRawName] = useState<string>("");
   const [error, setError] = useState<string>("");
@@ -84,7 +84,7 @@ export function CsvImportModal({
     try{
       if(file.size>1048576||!file.name.toLowerCase().endsWith(".csv"))throw Error("Pilih berkas CSV hingga 1 MiB.");
       if(remote){
-        const result=await previewCsv(remote.api,file,dataset);
+        const result=await previewCsv(remote.api,file,dataset,profile.id);
         setBatch(result);setPreview(result);setRawName(file.name);
       }else await processText(await file.text(), file.name);
     }catch(e){setError(e instanceof Error?e.message:"Berkas gagal dibaca.")}
