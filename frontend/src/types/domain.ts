@@ -6,11 +6,30 @@ export type BaseUnit = "g" | "ml" | "pcs";
 
 export interface Partner {
   id: string;
+  code?: string;
   role: PartnerRole;
   name: string;
   phone: string;
   email?: string;
+  address?: string;
+  city?: string;
   note?: string;
+  // Rekening Bank (opsional)
+  bankName?: string;
+  bankAccountNo?: string;
+  bankAccountHolder?: string;
+  // Detail Usaha (opsional)
+  businessType?: "Perorangan" | "UMKM" | "CV" | "PT";
+  taxId?: string;
+  billingAddress?: string;
+  // Kontak PIC (opsional)
+  picName?: string;
+  picRole?: string;
+  picPhone?: string;
+  picEmail?: string;
+  // Preferensi Pembayaran (opsional)
+  paymentTerm?: "Tunai" | "Net 7" | "Net 14" | "Net 30";
+  preferredMethod?: "Transfer Bank" | "Tunai" | "QRIS" | "E-Wallet";
   active: boolean;
   usedInTransaction: boolean;
 }
@@ -160,6 +179,15 @@ export interface BusinessProfile {
   id: string;
   name: string;
   ownerName: string;
+  ownerPhone?: string;
+  businessPhone?: string;
+  address?: string;
+  city?: string;
+  taxId?: string;
+  invoicePrefix?: string;
+  bankName?: string;
+  bankAccountNo?: string;
+  bankAccountHolder?: string;
   currency: "IDR";
   taxEnabled: boolean;
   taxPct: number;

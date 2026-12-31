@@ -1,46 +1,183 @@
-import {scan} from "../data/imports";
-import { useState } from "react";
-import { AlertTriangle, FileSpreadsheet, Plus, Receipt, ScanLine, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Camera, FileSpreadsheet, FileText, Plus, ScanLine, Sparkles, Upload } from "lucide-react";
 import { useApp } from "../data/demoStore";
 import expectedBon from "../integrations/contracts/bon-gula-10kg.expected.json";
 import { formatDateId, formatNumber, formatRupiah, todayIso } from "../utils/format";
-import { Badge, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
+import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function ExpensesPage() {
-  const { remote,uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
+  const { uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
   const [csvOpen, setCsvOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
 
-  // Manual form
+  // Manual form (synced dynamically to active items — QA-02 fix)
   const [kind, setKind] = useState<"purchase" | "operational">("purchase");
   const [title, setTitle] = useState("");
-  const [accountId, setAccountId] = useState(cashAccounts[0]?.id??"");
-  const [supplierId, setSupplierId] = useState(partners.find(p=>(p.role==="supplier"||p.role==="both")&&p.active)?.id??"");
-  const [ingredientId, setIngredientId] = useState(ingredients[0]?.id??"");
-  const [qtyKg, setQtyKg] = useState(remote?"":"10");
-  const [amountRp, setAmountRp] = useState(remote?"":"175000");
+  const [accountId, setAccountId] = useState(() => cashAccounts[0]?.id ?? "");
+  const [supplierId, setSupplierId] = useState("");
+  const [ingredientId, setIngredientId] = useState("");
+  const [qtyKg, setQtyKg] = useState("10");
+  const [amountRp, setAmountRp] = useState("175000");
 
-  // OCR Draft state (mirrors PR #18 bon-gula-10kg fixture & PR #20 revision flow)
-  const [scanResult,setScanResult]=useState<Awaited<ReturnType<typeof scan>>>();
-  const [scanning,setScanning]=useState(false);
-  const [scanError,setScanError]=useState("");
+  // OCR Draft & Camera state
   const [ocrLoaded, setOcrLoaded] = useState(false);
+  const [ocrPreviewUrl, setOcrPreviewUrl] = useState<string>("/fixtures/receipts/bon-gula-10kg.svg");
+  const [ocrFileName, setOcrFileName] = useState("");
+  const [ocrIsPdf, setOcrIsPdf] = useState(false);
   const [ocrSupplierName, setOcrSupplierName] = useState("");
   const [ocrReceiptNo, setOcrReceiptNo] = useState("");
-  const [ocrQtyKg, setOcrQtyKg] = useState(remote?"":"10");
-  const [ocrTotalRp, setOcrTotalRp] = useState(remote?"":"175000");
-  const [ocrAccountId, setOcrAccountId] = useState(cashAccounts[0]?.id??"");
+  const [ocrQtyKg, setOcrQtyKg] = useState("10");
+  const [ocrTotalRp, setOcrTotalRp] = useState("175000");
+  const [ocrAccountId, setOcrAccountId] = useState("cash_kas_utama");
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const cameraFileRef = useRef<HTMLInputElement | null>(null);
+  const uploadFileRef = useRef<HTMLInputElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+
+  function stopCamera() {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  }
+
+  function revokePreviewUrl() {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    if (!ocrOpen) {
+      stopCamera();
+    }
+  }, [ocrOpen]);
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+      revokePreviewUrl();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (cameraActive && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [cameraActive]);
 
   const suppliers = partners.filter((p) => (p.role === "supplier" || p.role === "both") && p.active);
+
+  useEffect(() => {
+    if (cashAccounts.length > 0 && !cashAccounts.some((a) => a.id === accountId)) {
+      setAccountId(cashAccounts[0].id);
+    }
+  }, [cashAccounts, accountId]);
+
+  useEffect(() => {
+    if (ingredients.length > 0 && !ingredients.some((i) => i.id === ingredientId)) {
+      setIngredientId(ingredients[0].id);
+    } else if (ingredients.length === 0 && ingredientId) {
+      setIngredientId("");
+    }
+  }, [ingredients, ingredientId]);
+
+  useEffect(() => {
+    if (suppliers.length > 0 && !suppliers.some((s) => s.id === supplierId)) {
+      setSupplierId(suppliers[0].id);
+    } else if (suppliers.length === 0 && supplierId) {
+      setSupplierId("");
+    }
+  }, [suppliers, supplierId]);
+
   const ocrCash = cashAccounts.find((a) => a.id === ocrAccountId) ?? cashAccounts[0];
   const ocrGula = ingredients.find((i) => i.id === "ing_gula") ?? ingredients[0];
   const ocrQtyBase = Math.round((Number(ocrQtyKg) || 0) * 1000);
   const ocrTotalNum = Number(ocrTotalRp) || 0;
   const ocrUnitPricePerBase = ocrQtyBase > 0 ? ocrTotalNum / ocrQtyBase : 0;
 
+  async function startLiveCamera() {
+    setCameraError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      // Fallback straight to native file/camera picker
+      cameraFileRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+    } catch {
+      setCameraError(
+        "Akses kamera langsung tidak tersedia atau ditolak. Gunakan tombol unggah foto/kamera perangkat di bawah.",
+      );
+    }
+  }
+
+  function captureSnapshot() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    stopCamera();
+    revokePreviewUrl();
+    setOcrPreviewUrl(dataUrl);
+    setOcrFileName(`kamera-bon-${todayIso()}.jpg`);
+    setOcrIsPdf(false);
+    setOcrReceiptNo(`BON-${Date.now().toString().slice(-4)}`);
+    setOcrSupplierName("");
+    setOcrQtyKg("1");
+    setOcrTotalRp("");
+    setOcrAccountId(cashAccounts[0]?.id ?? "cash_kas_utama");
+    setOcrLoaded(true);
+  }
+
+  function handleOcrFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setCameraError("Ukuran berkas melebihi 5 MiB. Pilih foto/PDF yang lebih kecil.");
+      return;
+    }
+    setCameraError("");
+    stopCamera();
+    revokePreviewUrl();
+    const url = URL.createObjectURL(file);
+    objectUrlRef.current = url;
+    setOcrPreviewUrl(url);
+    setOcrFileName(file.name);
+    setOcrIsPdf(file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"));
+    setOcrReceiptNo(`BON-${Date.now().toString().slice(-4)}`);
+    setOcrSupplierName("");
+    setOcrQtyKg("1");
+    setOcrTotalRp("");
+    setOcrAccountId(cashAccounts[0]?.id ?? "cash_kas_utama");
+    setOcrLoaded(true);
+  }
+
   function loadSampleBon() {
+    stopCamera();
+    revokePreviewUrl();
+    setCameraError("");
+    setOcrPreviewUrl("/fixtures/receipts/bon-gula-10kg.svg");
+    setOcrFileName("contoh-bon.svg");
+    setOcrIsPdf(false);
     setOcrLoaded(true);
     setOcrSupplierName(expectedBon.supplier_name);
     setOcrReceiptNo(expectedBon.receipt_number);
@@ -49,9 +186,17 @@ export function ExpensesPage() {
     setOcrAccountId(expectedBon.cash_account_id);
   }
 
-  async function handleManualSubmit(e: React.FormEvent) {
+  function resetOcrModal() {
+    stopCamera();
+    revokePreviewUrl();
+    setCameraError("");
+    setOcrLoaded(false);
+    setOcrOpen(false);
+  }
+
+  function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await recordExpense({
+    const res = recordExpense({
       kind,
       title:
         title.trim() ||
@@ -63,7 +208,7 @@ export function ExpensesPage() {
       date: todayIso(),
       supplierId: kind === "purchase" ? supplierId : undefined,
       ingredientId: kind === "purchase" ? ingredientId : undefined,
-      qtyBase: kind === "purchase" ? (Number(qtyKg) || 0) * (ingredients.find(i=>i.id===ingredientId)?.baseUnit==="pcs"?1:1000) : undefined,
+      qtyBase: kind === "purchase" ? Math.round((Number(qtyKg) || 0) * 1000) : undefined,
       source: "MANUAL",
     });
     if (res.ok) {
@@ -72,16 +217,18 @@ export function ExpensesPage() {
     }
   }
 
-  async function handleOcrConfirm() {
-    const res = await recordExpense({
-      kind: "purchase",
-      title: `Pembelian ${ocrGula.name} (${ocrQtyKg} kg • OCR ${ocrReceiptNo})`,
+  function handleOcrConfirm() {
+    const res = recordExpense({
+      kind: ocrGula ? "purchase" : "operational",
+      title: ocrGula
+        ? `Pembelian ${ocrGula.name} (${ocrQtyKg} kg • OCR ${ocrReceiptNo})`
+        : `Pengeluaran OCR ${ocrReceiptNo || "Bon"} (${ocrSupplierName || "Pemasok"})`,
       amountRp: ocrTotalNum,
       accountId: ocrAccountId,
       date: expectedBon.receipt_date,
-      supplierId: "partner_supp_jaya",
-      ingredientId: ocrGula.id,
-      qtyBase: ocrQtyBase,
+      supplierId: suppliers[0]?.id,
+      ingredientId: ocrGula?.id,
+      qtyBase: ocrGula ? ocrQtyBase : undefined,
       receiptNumber: ocrReceiptNo,
       source: "OCR",
     });
@@ -94,7 +241,7 @@ export function ExpensesPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="M14–M15 • Pembelian, Biaya & OCR"
+        eyebrow="Pembelian, Biaya & OCR"
         title="Pengeluaran"
         description="Catat biaya operasional atau pembelian bahan (manual, OCR bon, atau CSV). Pembelian bahan menambah stok & tidak langsung mengubah HPP aktif."
         actions={
@@ -104,7 +251,7 @@ export function ExpensesPage() {
               Impor CSV
             </button>
             <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setOcrOpen(true)}>
-              <ScanLine className="h-4 w-4 text-skyGlow" />
+              <ScanLine className="h-4 w-4 text-cobalt dark:text-skyGlow" />
               Scan OCR Bon
             </button>
             <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setManualOpen(true)}>
@@ -117,28 +264,28 @@ export function ExpensesPage() {
 
       <StateGate mode={uiMode} onRetry={() => setUiMode("normal")}>
         {expenses.length === 0 ? (
-          <div className="invoa-card p-10 text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-cobalt/15 text-skyGlow">
-              <Receipt className="h-6 w-6" />
-            </div>
-            <h3 className="text-base font-bold">Belum ada pengeluaran tercatat</h3>
-            <p className="mx-auto mt-1 max-w-md text-xs text-[var(--invoa-muted)]">
-              {remote?"Pilih Scan OCR Bon untuk meninjau foto atau catat pembelian manual.":<>Coba klik <strong>Scan OCR Bon</strong> lalu muat contoh <code>bon-gula-10kg.svg</code>{" "}
-              dari PR #18, atau gunakan tombol <strong>Tanya VOA Agent</strong>.</>}
-            </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button type="button" className="invoa-btn invoa-btn-primary" style={remote?{display:"none"}:undefined} onClick={() => { loadSampleBon(); setOcrOpen(true); }}>
-                <Sparkles className="h-4 w-4" />
-                Uji Bon Gula 10 kg (PR #18)
-              </button>
-            </div>
-          </div>
+          <EmptyState
+            title="Belum ada pengeluaran tercatat"
+            description="Catat biaya operasional atau pembelian bahan baku pertama Anda secara manual, unggah foto bon lewat Scan OCR Bon, atau gunakan Impor CSV."
+            actions={
+              <>
+                <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setManualOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  Catat Pengeluaran Pertama
+                </button>
+                <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setOcrOpen(true)}>
+                  <ScanLine className="h-4 w-4" />
+                  Scan OCR Bon
+                </button>
+              </>
+            }
+          />
         ) : (
           <div className="space-y-3">
             {expenses.map((exp) => {
               const acct = cashAccounts.find((a) => a.id === exp.accountId);
               return (
-                <div key={exp.id} className="invoa-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div key={exp.id} className="invoa-card flex flex-col gap-3 p-4 hover:border-cobalt/35 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-bold">{exp.title}</h3>
@@ -152,7 +299,7 @@ export function ExpensesPage() {
                       {exp.receiptNumber ? ` • Bon #${exp.receiptNumber}` : ""}
                     </p>
                   </div>
-                  <p className="shrink-0 text-lg font-extrabold text-rose-400 tabular-nums">
+                  <p className="shrink-0 text-lg font-extrabold text-rose-600 tabular-nums dark:text-rose-400">
                     -{formatRupiah(exp.amountRp)}
                   </p>
                 </div>
@@ -197,8 +344,7 @@ export function ExpensesPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold">Bahan</span>
-                <select required value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className="invoa-input">
-                  <option value="">Pilih bahan</option>
+                <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className="invoa-input">
                   {ingredients.map((i) => (
                     <option key={i.id} value={i.id}>
                       {i.name} ({i.baseUnit})
@@ -208,8 +354,7 @@ export function ExpensesPage() {
               </label>
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold">Pemasok (Mitra)</span>
-                <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="invoa-input">
-                  <option value="">Pilih pemasok</option>
+                <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="invoa-input">
                   {suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -223,19 +368,19 @@ export function ExpensesPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             {kind === "purchase" && (
               <label className="block">
-                <span className="mb-1 block text-xs font-semibold">Jumlah ({ingredients.find(i=>i.id===ingredientId)?.baseUnit==="pcs"?"pcs":ingredients.find(i=>i.id===ingredientId)?.baseUnit==="ml"?"l":"kg"})</span>
-                <input type="number" required min={0.001} step="any" value={qtyKg} onChange={(e) => setQtyKg(e.target.value)} className="invoa-input tabular-nums" />
+                <span className="mb-1 block text-xs font-semibold">Jumlah (kg / l / ×1000 unit)</span>
+                <input type="number" min={0.1} step="any" value={qtyKg} onChange={(e) => setQtyKg(e.target.value)} className="invoa-input tabular-nums" />
               </label>
             )}
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Total Nominal (Rp)</span>
-              <input type="number" required min={1} value={amountRp} onChange={(e) => setAmountRp(e.target.value)} className="invoa-input tabular-nums" />
+              <input type="number" min={1} value={amountRp} onChange={(e) => setAmountRp(e.target.value)} className="invoa-input tabular-nums" />
             </label>
           </div>
 
           <label className="block">
             <span className="mb-1 block text-xs font-semibold">Sumber Kas</span>
-            <select required value={accountId} onChange={(e) => setAccountId(e.target.value)} className="invoa-input">
+            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="invoa-input">
               {cashAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({formatRupiah(a.balanceRp)})
@@ -251,58 +396,143 @@ export function ExpensesPage() {
         </form>
       </Modal>
 
-      {/* OCR Receipt Correction Draft Modal */}
+      {/* OCR Receipt Camera & Correction Draft Modal */}
       <Modal
         open={ocrOpen}
-        onClose={() => setOcrOpen(false)}
-        title="OCR Bon Pembelian (Koreksi Draft)"
-        subtitle="Output OCR dianggap untrusted hingga Anda menyetujui pratinjau dampak."
+        onClose={resetOcrModal}
+        title="Scan Kamera & OCR Bon"
+        subtitle="Foto bon langsung dengan kamera atau unggah berkas. Hasil wajib Anda periksa sebelum disimpan."
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
-          {remote?<section className="space-y-4">
-            <label className="block">Foto bon hingga 5 MiB
-              <input className="invoa-input" disabled={scanning} type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
-                const file=e.target.files?.[0];if(!file)return;
-                e.target.value="";setScanning(true);setScanResult(undefined);setScanError("");
-                try{setScanResult(await scan(remote.api,file))}
-                catch(err){setScanError(err instanceof Error?err.message:"Bon gagal dibaca.")}
-                finally{setScanning(false)}
-              }}/>
-            </label>
-            {scanning&&<p role="status">Membaca bon...</p>}
-            {scanError&&<p role="alert">{scanError}</p>}
-            {scanResult&&<div className="space-y-2">
-              <strong>{scanResult.ingredient_name??"Bahan belum dikenali"} ({scanResult.quantity_scaled/1000} {scanResult.unit})</strong>
-              <p>{scanResult.supplier_name} {scanResult.receipt_number}</p>
-              <p>{formatRupiah(scanResult.total_price_rp)}</p>
-              <p>{[...scanResult.warnings,...scanResult.uncertain_fields].join(" ")}</p>
-              <p>Pratinjau saja. Periksa dan lengkapi pembelian secara manual sebelum menyimpan.</p>
-              <button className="invoa-btn invoa-btn-primary" onClick={()=>{
-                setKind("purchase");setAmountRp(String(scanResult.total_price_rp));
-                setTitle(scanResult.ingredient_name??"");setSupplierId("");setIngredientId("");setQtyKg("");
-                setOcrOpen(false);setManualOpen(true);
-              }}>Lengkapi di formulir</button>
-            </div>}
-          </section>:!ocrLoaded ? (
-            <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-8 text-center">
-              <ScanLine className="mx-auto mb-3 h-10 w-10 text-skyGlow" />
-              <p className="text-sm font-bold">Unggah foto bon atau pakai fixture resmi PR #18</p>
-              <p className="mt-1 text-xs text-[var(--invoa-muted)]">
-                Menjalankan alur extract → koreksi → pratinjau dampak → konfirmasi atomik.
+          {/* Hidden native camera & file inputs */}
+          <input
+            ref={cameraFileRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              handleOcrFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={uploadFileRef}
+            type="file"
+            accept="image/*,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              handleOcrFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+
+          {cameraError && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-goldSpark">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{cameraError}</span>
+            </div>
+          )}
+
+          {cameraActive ? (
+            <div className="space-y-3">
+              <div className="relative overflow-hidden rounded-xl border border-[var(--invoa-border)] bg-black">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="max-h-[60vh] w-full object-cover"
+                />
+                <div className="pointer-events-none absolute inset-6 rounded-lg border-2 border-dashed border-white/60" />
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  className="invoa-btn invoa-btn-secondary"
+                  onClick={stopCamera}
+                >
+                  Tutup Kamera
+                </button>
+                <button
+                  type="button"
+                  className="invoa-btn invoa-btn-primary"
+                  onClick={captureSnapshot}
+                >
+                  <Camera className="h-4 w-4" />
+                  Ambil Foto Bon
+                </button>
+              </div>
+            </div>
+          ) : !ocrLoaded ? (
+            <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/70 p-6 text-center sm:p-8">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-cobalt/12 text-cobalt dark:bg-cobalt/20 dark:text-skyGlow">
+                <Camera className="h-7 w-7" />
+              </div>
+              <p className="text-sm font-bold">Foto bon dengan kamera atau unggah berkas</p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-[var(--invoa-muted)]">
+                Mendukung foto JPG/PNG/WEBP dan PDF (maks. 5 MiB). Data hasil baca akan tampil
+                sebagai draf untuk Anda koreksi sebelum disimpan.
               </p>
-              <button type="button" className="invoa-btn invoa-btn-primary mt-4" onClick={loadSampleBon}>
-                <Sparkles className="h-4 w-4" /> Muat Bon Gula 10 kg (bon-gula-10kg.svg)
+              <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row sm:flex-wrap">
+                <button
+                  type="button"
+                  className="invoa-btn invoa-btn-primary"
+                  onClick={startLiveCamera}
+                >
+                  <Camera className="h-4 w-4" /> Buka Kamera
+                </button>
+                <button
+                  type="button"
+                  className="invoa-btn invoa-btn-secondary"
+                  onClick={() => uploadFileRef.current?.click()}
+                >
+                  <Upload className="h-4 w-4" /> Unggah Foto / PDF
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={loadSampleBon}
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-cobalt hover:underline dark:text-skyGlow"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Gunakan contoh bon untuk pratinjau
               </button>
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="overflow-hidden rounded-xl border border-[var(--invoa-border)] bg-white p-2">
-                <img
-                  src="/fixtures/receipts/bon-gula-10kg.svg"
-                  alt="Fixture Bon Gula 10 kg"
-                  className="h-full max-h-80 w-full object-contain"
-                />
+              <div className="flex flex-col gap-2">
+                <div className="flex min-h-[200px] items-center justify-center overflow-hidden rounded-xl border border-[var(--invoa-border)] bg-white p-2">
+                  {ocrIsPdf ? (
+                    <div className="p-6 text-center text-slate-700">
+                      <FileText className="mx-auto mb-2 h-10 w-10 text-cobalt" />
+                      <p className="text-xs font-bold">{ocrFileName}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">Dokumen PDF siap diperiksa</p>
+                    </div>
+                  ) : (
+                    <img
+                      src={ocrPreviewUrl}
+                      alt={ocrFileName || "Pratinjau foto bon"}
+                      className="h-full max-h-80 w-full object-contain"
+                    />
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className="invoa-btn invoa-btn-secondary min-h-[36px] flex-1 px-2.5 text-xs"
+                    onClick={startLiveCamera}
+                  >
+                    <Camera className="h-3.5 w-3.5" /> Foto Ulang
+                  </button>
+                  <button
+                    type="button"
+                    className="invoa-btn invoa-btn-secondary min-h-[36px] flex-1 px-2.5 text-xs"
+                    onClick={() => uploadFileRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Ganti Berkas
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -343,18 +573,20 @@ export function ExpensesPage() {
                   <div className="flex justify-between">
                     <span className="text-[var(--invoa-muted)]">Dampak Kas</span>
                     <span className="font-bold tabular-nums">
-                      {formatRupiah(ocrCash.balanceRp)} → {formatRupiah(ocrCash.balanceRp - ocrTotalNum)}
+                      {formatRupiah(ocrCash?.balanceRp ?? 0)} → {formatRupiah((ocrCash?.balanceRp ?? 0) - ocrTotalNum)}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[var(--invoa-muted)]">Dampak Stok ({ocrGula.name})</span>
-                    <span className="font-bold tabular-nums">
-                      {formatNumber(ocrGula.stockBase)} → {formatNumber(ocrGula.stockBase + ocrQtyBase)} {ocrGula.baseUnit}
-                    </span>
-                  </div>
+                  {ocrGula && (
+                    <div className="flex justify-between">
+                      <span className="text-[var(--invoa-muted)]">Dampak Stok ({ocrGula.name})</span>
+                      <span className="font-bold tabular-nums">
+                        {formatNumber(ocrGula.stockBase)} → {formatNumber(ocrGula.stockBase + ocrQtyBase)} {ocrGula.baseUnit}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                {ocrUnitPricePerBase !== ocrGula.baseUnitPriceRp && (
+                {ocrGula && ocrUnitPricePerBase !== ocrGula.baseUnitPriceRp && (
                   <p className="flex items-start gap-2 rounded-xl border border-goldSpark/40 bg-goldSpark/10 p-2.5 text-[11px] text-amber-700 dark:text-goldSpark">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     Harga beli baru ({formatRupiah(ocrUnitPricePerBase)}/{ocrGula.baseUnit}) berbeda dari harga dasar HPP aktif ({formatRupiah(ocrGula.baseUnitPriceRp)}/{ocrGula.baseUnit}). HPP aktif TIDAK berubah otomatis.
@@ -362,7 +594,7 @@ export function ExpensesPage() {
                 )}
 
                 <div className="flex justify-end gap-2 pt-1">
-                  <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setOcrOpen(false)}>
+                  <button type="button" className="invoa-btn invoa-btn-secondary" onClick={resetOcrModal}>
                     Batal (0 Mutasi)
                   </button>
                   <button type="button" className="invoa-btn invoa-btn-primary" onClick={handleOcrConfirm}>

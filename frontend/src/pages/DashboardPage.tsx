@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
-  Bot,
   Eye,
   EyeOff,
   FileClock,
@@ -15,6 +14,8 @@ import {
 import { useApp } from "../data/demoStore";
 import { formatDateId, formatRupiah } from "../utils/format";
 import { Badge, PageHeader, StatCard, StateGate } from "../components/ui/Primitives";
+import { DashboardMobileGrid } from "../components/dashboard/DashboardMobileGrid";
+import { DashboardDesktopActions } from "../components/dashboard/DashboardDesktopActions";
 
 export function DashboardPage() {
   const {
@@ -25,7 +26,6 @@ export function DashboardPage() {
     invoices,
     expenses,
     ingredients,
-    setVoaOpen,
   } = useApp();
   const [hideBalance, setHideBalance] = useState(false);
 
@@ -36,39 +36,66 @@ export function DashboardPage() {
     .reduce((s, i) => s + i.totalRp, 0);
   const totalExpenses = remote?.dashboard.totalExpensesRp ?? expenses.filter((e) => !e.isHistorical).reduce((s, e) => s + e.amountRp, 0);
   const unpaidInvoices = invoices.filter((i) => i.status === "unpaid");
+  const paidInvoices = invoices.filter((i) => i.status === "paid");
+  const draftInvoices = invoices.filter((i) => i.status === "draft");
+  const cancelledInvoices = invoices.filter((i) => i.status === "cancelled");
   const priceMismatchItems = ingredients.filter(
     (i) => i.latestPurchasePriceRp !== i.baseUnitPriceRp,
   );
   const lowStockItems = ingredients.filter((i) => i.stockBase <= i.minimumBase);
 
+  // Build last 7 days cash flow buckets (Kas Masuk vs Kas Keluar)
+  const last7Days = Array.from({ length: 7 }, (_, idx) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - idx));
+    const iso = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+    const cashIn = cashMovements
+      .filter((m) => m.direction === "in" && m.createdAt.slice(0, 10) === iso)
+      .reduce((s, m) => s + m.amountRp, 0);
+    const cashOut = cashMovements
+      .filter((m) => m.direction === "out" && m.createdAt.slice(0, 10) === iso)
+      .reduce((s, m) => s + m.amountRp, 0);
+    return { iso, label, cashIn, cashOut };
+  });
+  const maxFlow = Math.max(1, ...last7Days.flatMap((d) => [d.cashIn, d.cashOut]));
+  const hasAnyFlow = last7Days.some((d) => d.cashIn > 0 || d.cashOut > 0);
+
+  // Donut chart segments for invoice status
+  const invoiceSegments = [
+    { label: "Lunas", count: paidInvoices.length, color: "#10B981", dot: "bg-emerald-500" },
+    { label: "Belum Dibayar", count: unpaidInvoices.length, color: "#F59E0B", dot: "bg-amber-400" },
+    { label: "Draf", count: draftInvoices.length, color: "#2B46F5", dot: "bg-[#2B46F5]" },
+    { label: "Batal", count: cancelledInvoices.length, color: "#94A3B8", dot: "bg-slate-400" },
+  ];
+  const totalInvoices = invoices.length;
+  const donutRadius = 46;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+  let donutOffset = 0;
+
   return (
     <div>
       <PageHeader
-        eyebrow="M04 • Ringkasan Usaha"
+        eyebrow="Ringkasan Usaha"
         title="Dashboard Utama"
         description="Fokus pada kas masuk diterima, pengeluaran, saldo kas, dan status invoice. Detail stok & HPP tersedia di menu masing-masing."
-        actions={
-          <>
-            <button
-              type="button"
-              className="invoa-btn invoa-btn-secondary"
-              onClick={() => setHideBalance((h) => !h)}
-            >
-              {hideBalance ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-              {hideBalance ? "Tampilkan Saldo" : "Sembunyikan"}
-            </button>
-            <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setVoaOpen(true)}>
-              <Bot className="h-4 w-4" />
-              Minta VOA Buat Draft
-            </button>
-          </>
-        }
       />
 
       <StateGate mode={uiMode} onRetry={() => setUiMode("normal")}>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <StatCard
             label="Total Saldo Kas"
+            labelAction={
+              <button
+                type="button"
+                onClick={() => setHideBalance((h) => !h)}
+                aria-label={hideBalance ? "Tampilkan saldo" : "Sembunyikan saldo"}
+                title={hideBalance ? "Tampilkan saldo" : "Sembunyikan saldo"}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--invoa-muted)] transition hover:bg-[var(--invoa-surface-alt)] hover:text-[var(--invoa-text)]"
+              >
+                {hideBalance ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              </button>
+            }
             value={hideBalance ? "Rp •••••••" : formatRupiah(totalCash)}
             sublabel={cashAccounts.map((a) => `${a.name}: ${hideBalance ? "•••" : formatRupiah(a.balanceRp)}`).join(" • ")}
             icon={<Wallet className="h-5 w-5" />}
@@ -97,6 +124,165 @@ export function DashboardPage() {
           />
         </div>
 
+        {/* Mobile Quick-Access Grid (separated component) */}
+        <DashboardMobileGrid />
+
+        {/* Visual Charts Row — Cash Flow & Invoice Status Donut (BR-16 compliant) */}
+        <div className="mt-6 grid gap-4 lg:grid-cols-12">
+          {/* 7-Day Cash Flow Bar Chart */}
+          <section className="invoa-card p-5 lg:col-span-7">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold">Arus Kas 7 Hari Terakhir</h2>
+                <p className="text-[11px] text-[var(--invoa-muted)]">
+                  Perbandingan kas masuk dan kas keluar tercatat
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] font-semibold text-[var(--invoa-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Masuk
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-rose-400" /> Keluar
+                </span>
+              </div>
+            </div>
+
+            <div className="relative flex h-[196px] flex-col justify-end rounded-xl border border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/40 px-4 pb-3 pt-6">
+              {/* Subtle horizontal grid lines */}
+              <div className="pointer-events-none absolute inset-x-4 bottom-9 top-6 flex flex-col justify-between">
+                {[0, 1, 2].map((g) => (
+                  <div key={g} className="w-full border-t border-dashed border-[var(--invoa-border)]" />
+                ))}
+              </div>
+
+              {!hasAnyFlow && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-6">
+                  <span className="rounded-full border border-[var(--invoa-border)] bg-[var(--invoa-surface)]/95 px-3.5 py-1.5 text-[11px] font-semibold text-[var(--invoa-muted)] shadow-sm">
+                    Grafik terisi otomatis setelah transaksi pertama dicatat
+                  </span>
+                </div>
+              )}
+
+              <div className="relative z-10 grid flex-1 grid-cols-7 items-end gap-2 sm:gap-3">
+                {last7Days.map((day) => {
+                  const inPct = hasAnyFlow ? Math.max(day.cashIn > 0 ? 8 : 2, (day.cashIn / maxFlow) * 100) : 6;
+                  const outPct = hasAnyFlow ? Math.max(day.cashOut > 0 ? 8 : 2, (day.cashOut / maxFlow) * 100) : 4;
+                  return (
+                    <div key={day.iso} className="flex h-full flex-col items-center justify-end gap-1.5">
+                      <div className="flex h-[126px] w-full items-end justify-center gap-1">
+                        <div
+                          title={`Masuk ${day.label}: ${formatRupiah(day.cashIn)}`}
+                          style={{ height: `${inPct}%` }}
+                          className={`w-2.5 rounded-t-md transition-all duration-500 sm:w-3.5 ${
+                            hasAnyFlow && day.cashIn > 0
+                              ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
+                              : "bg-emerald-500/20"
+                          }`}
+                        />
+                        <div
+                          title={`Keluar ${day.label}: ${formatRupiah(day.cashOut)}`}
+                          style={{ height: `${outPct}%` }}
+                          className={`w-2.5 rounded-t-md transition-all duration-500 sm:w-3.5 ${
+                            hasAnyFlow && day.cashOut > 0
+                              ? "bg-gradient-to-t from-rose-500 to-rose-300"
+                              : "bg-rose-400/20"
+                          }`}
+                        />
+                      </div>
+                      <span className="max-w-full truncate text-[9.5px] font-semibold text-[var(--invoa-muted)] sm:text-[10.5px]">
+                        {day.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Invoice Status Donut Chart */}
+          <section className="invoa-card flex flex-col justify-between p-5 lg:col-span-5">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-extrabold">Status Invoice</h2>
+                <p className="text-[11px] text-[var(--invoa-muted)]">
+                  Distribusi seluruh tagihan usaha
+                </p>
+              </div>
+              <Link to="/app/invoices" className="text-xs font-semibold text-cobalt hover:underline dark:text-skyGlow">
+                Kelola →
+              </Link>
+            </div>
+
+            <div className="flex flex-1 flex-col items-center justify-center gap-5 sm:flex-row">
+              <div className="relative h-[136px] w-[136px] shrink-0">
+                <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={donutRadius}
+                    fill="none"
+                    stroke="var(--invoa-border)"
+                    strokeWidth="14"
+                  />
+                  {totalInvoices > 0 &&
+                    invoiceSegments.map((seg) => {
+                      if (seg.count === 0) return null;
+                      const arc = (seg.count / totalInvoices) * donutCircumference;
+                      const currentOffset = donutOffset;
+                      donutOffset += arc;
+                      return (
+                        <circle
+                          key={seg.label}
+                          cx="60"
+                          cy="60"
+                          r={donutRadius}
+                          fill="none"
+                          stroke={seg.color}
+                          strokeWidth="14"
+                          strokeDasharray={`${arc} ${donutCircumference - arc}`}
+                          strokeDashoffset={-currentOffset}
+                          strokeLinecap="butt"
+                        />
+                      );
+                    })}
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-2xl font-extrabold leading-none tabular-nums">
+                    {totalInvoices}
+                  </span>
+                  <span className="mt-1 text-[10px] font-semibold text-[var(--invoa-muted)]">
+                    Invoice
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-full space-y-2 text-xs">
+                {invoiceSegments.map((seg) => {
+                  const pct = totalInvoices > 0 ? Math.round((seg.count / totalInvoices) * 100) : 0;
+                  return (
+                    <div
+                      key={seg.label}
+                      className="flex items-center justify-between rounded-lg bg-[var(--invoa-surface-alt)]/60 px-3 py-1.5"
+                    >
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <span className={`h-2.5 w-2.5 rounded-full ${seg.dot}`} />
+                        {seg.label}
+                      </span>
+                      <span className="font-bold tabular-nums text-[var(--invoa-muted)]">
+                        {seg.count} <span className="opacity-75">({pct}%)</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Desktop Quick Actions Strip (separated component) */}
+        <DashboardDesktopActions />
+
         {/* Alerts & Needs Attention */}
         <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
           <section className="invoa-card p-5 lg:col-span-5">
@@ -114,7 +300,7 @@ export function DashboardPage() {
                   to="/app/menus"
                   className="flex items-start gap-3 rounded-xl border border-goldSpark/35 bg-goldSpark/10 p-3 text-xs transition hover:border-goldSpark"
                 >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-goldSpark" />
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-goldSpark" />
                   <div>
                     <p className="font-bold">Harga beli {ing.name} berubah</p>
                     <p className="mt-0.5 text-[var(--invoa-muted)]">
@@ -129,9 +315,9 @@ export function DashboardPage() {
                 <Link
                   key={inv.id}
                   to="/app/invoices"
-                  className="flex items-start gap-3 rounded-xl border border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-3 text-xs transition hover:border-skyGlow/50"
+                  className="flex items-start gap-3 rounded-xl border border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-3 text-xs transition hover:border-cobalt/45 dark:hover:border-skyGlow/50"
                 >
-                  <FileClock className="mt-0.5 h-4 w-4 shrink-0 text-skyGlow" />
+                  <FileClock className="mt-0.5 h-4 w-4 shrink-0 text-cobalt dark:text-skyGlow" />
                   <div>
                     <p className="font-bold">{inv.number} — {inv.customerName}</p>
                     <p className="mt-0.5 text-[var(--invoa-muted)]">
@@ -145,9 +331,9 @@ export function DashboardPage() {
                 <Link
                   key={ing.id}
                   to="/app/stock"
-                  className="flex items-start gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs"
+                  className="flex items-start gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs transition hover:border-rose-500/60"
                 >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <div>
                     <p className="font-bold">Stok menipis: {ing.name}</p>
                     <p className="mt-0.5 text-[var(--invoa-muted)]">
@@ -158,7 +344,7 @@ export function DashboardPage() {
               ))}
 
               {priceMismatchItems.length === 0 && unpaidInvoices.length === 0 && lowStockItems.length === 0 && (
-                <p className="rounded-xl bg-emerald-500/10 p-4 text-xs text-emerald-400">
+                <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   Semua indikator aman! Tidak ada alert harga bahan, invoice jatuh tempo, atau stok menipis.
                 </p>
               )}
@@ -169,11 +355,20 @@ export function DashboardPage() {
           <section className="invoa-card p-5 lg:col-span-7">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
               <h2 className="text-base font-extrabold">Mutasi Kas Terbaru</h2>
-              <Link to="/app/cash" className="text-xs font-semibold text-skyGlow hover:underline">
+              <Link to="/app/cash" className="text-xs font-semibold text-cobalt hover:underline dark:text-skyGlow">
                 Lihat semua →
               </Link>
             </div>
 
+            {cashMovements.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/50 px-4 py-8 text-center">
+                <Wallet className="mx-auto mb-2 h-6 w-6 text-[var(--invoa-muted)] opacity-60" />
+                <p className="text-xs font-bold">Belum ada mutasi kas tercatat</p>
+                <p className="mt-1 text-[11px] text-[var(--invoa-muted)]">
+                  Pelunasan invoice atau pengeluaran baru akan tampil otomatis di sini.
+                </p>
+              </div>
+            ) : (
             <div className="divide-y divide-[var(--invoa-border)]">
               {cashMovements.slice(0, 6).map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-3 py-3">
@@ -181,8 +376,8 @@ export function DashboardPage() {
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                         m.direction === "in"
-                          ? "bg-emerald-500/15 text-emerald-400"
-                          : "bg-rose-500/15 text-rose-400"
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
                       }`}
                     >
                       {m.direction === "in" ? (
@@ -201,7 +396,9 @@ export function DashboardPage() {
                   </div>
                   <p
                     className={`shrink-0 text-sm font-extrabold tabular-nums ${
-                      m.direction === "in" ? "text-emerald-400" : "text-rose-400"
+                      m.direction === "in"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
                     }`}
                   >
                     {m.direction === "in" ? "+" : "-"}
@@ -210,6 +407,7 @@ export function DashboardPage() {
                 </div>
               ))}
             </div>
+            )}
           </section>
         </div>
       </StateGate>

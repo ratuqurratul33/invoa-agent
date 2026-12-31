@@ -35,9 +35,9 @@ export function CashReportPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="M17 • Arus Kas"
+        eyebrow="Arus Kas"
         title="Kas & Laporan"
-        description="Pantau saldo tiap akun kas (Kas Utama & Bank Demo), mutasi masuk/keluar, serta ekspor arsip CSV."
+        description="Pantau saldo tiap akun kas (Kas Utama & Rekening Bank), mutasi masuk/keluar, serta ekspor arsip CSV."
         actions={
           <button type="button" className="invoa-btn invoa-btn-primary" onClick={exportCsv}>
             <Download className="h-4 w-4" />
@@ -47,7 +47,7 @@ export function CashReportPage() {
       />
 
       <StateGate mode={uiMode} onRetry={() => setUiMode("normal")}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {cashAccounts.map((a) => (
             <StatCard
               key={a.id}
@@ -78,7 +78,7 @@ export function CashReportPage() {
             <select
               value={accountFilter}
               onChange={(e) => setAccountFilter(e.target.value)}
-              className="invoa-input w-full sm:w-56"
+              className="invoa-input w-full bg-[var(--invoa-surface)] px-3.5 sm:w-56"
             >
               <option value="all">Semua Akun Kas</option>
               {cashAccounts.map((a) => (
@@ -89,6 +89,20 @@ export function CashReportPage() {
             </select>
           </div>
 
+          {filtered.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)]/50 px-6 py-10 text-center">
+              <img
+                src="/assets/voa-mascot/voa-cream-02-invoice.png"
+                alt="Belum ada mutasi kas"
+                className="mx-auto mb-2.5 h-24 w-auto object-contain drop-shadow-md"
+              />
+              <h3 className="text-sm font-extrabold">Belum ada mutasi kas</h3>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--invoa-muted)]">
+                Setiap pelunasan invoice atau pencatatan pengeluaran akan otomatis masuk ke buku
+                mutasi kas di sini.
+              </p>
+            </div>
+          ) : (
           <div className="divide-y divide-[var(--invoa-border)]">
             {filtered.map((m) => {
               const acct = cashAccounts.find((a) => a.id === m.accountId);
@@ -104,7 +118,9 @@ export function CashReportPage() {
                   </div>
                   <p
                     className={`shrink-0 font-extrabold tabular-nums ${
-                      m.direction === "in" ? "text-emerald-400" : "text-rose-400"
+                      m.direction === "in"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
                     }`}
                   >
                     {m.direction === "in" ? "+" : "-"}
@@ -114,6 +130,7 @@ export function CashReportPage() {
               );
             })}
           </div>
+          )}
         </section>
       </StateGate>
     </div>

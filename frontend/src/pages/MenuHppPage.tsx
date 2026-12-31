@@ -1,42 +1,174 @@
-import {readHpp} from "../data/hpp";
-import { useEffect,useState } from "react";
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, Sparkles, Tag } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Calculator, CheckCircle2, FileSpreadsheet, Plus, Sparkles, Tag } from "lucide-react";
 import { useApp } from "../data/demoStore";
 import { computeMenuHpp, formatNumber, formatRupiah, roundUpTo500 } from "../utils/format";
-import { Badge, PageHeader, StateGate } from "../components/ui/Primitives";
+import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function MenuHppPage() {
-  const { remote,uiMode, setUiMode, menus, ingredients, campaigns, approveNewBasePrice } = useApp();
+  const { uiMode, setUiMode, menus, ingredients, campaigns, approveNewBasePrice, addMenu } = useApp();
   const [selectedMenuId, setSelectedMenuId] = useState(menus[0]?.id ?? "");
   const [targetFoodCostPct, setTargetFoodCostPct] = useState(35);
   const [simPriceOverride, setSimPriceOverride] = useState<string>("");
   const [csvOpen, setCsvOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+
+  const [newName, setNewName] = useState("");
+  const [newBatch, setNewBatch] = useState("10");
+  const [newPrice, setNewPrice] = useState("20000");
+  const [newPack, setNewPack] = useState("1500");
+
+  function handleAddMenu(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    const created = addMenu({
+      name: newName,
+      batchPortions: Number(newBatch) || 1,
+      sellingPriceRp: Number(newPrice) || 0,
+      packagingCostRp: Number(newPack) || 0,
+    });
+    setSelectedMenuId(created.id);
+    setNewName("");
+    setAddOpen(false);
+  }
 
   const menu = menus.find((m) => m.id === selectedMenuId) ?? menus[0];
-  const api=remote?.api;
-  const [report,setReport]=useState<Awaited<ReturnType<typeof readHpp>>>();
-  const [failed,setFailed]=useState(false);
-  const [attempt,retry]=useState(0);
-  useEffect(()=>{
-    if(!api||!menu)return;
-    const controller=new AbortController();
-    setReport(undefined);setFailed(false);
-    readHpp(api,menu.id,controller.signal).then(value=>{
-      if(!controller.signal.aborted)setReport(value);
-    }).catch(()=>{if(!controller.signal.aborted)setFailed(true)});
-    return ()=>controller.abort();
-  },[menu,api,attempt]);
-  if (!menu) return <p role="status">Belum ada menu untuk simulasi HPP.</p>;
 
-  if(api&&(!report||report.menuId!==menu.id))return failed?
-    <button className="invoa-btn invoa-btn-primary" onClick={()=>retry(n=>n+1)}>HPP gagal dimuat. Coba lagi</button>:<p role="status">Memuat HPP...</p>;
+  if (!menu) {
+    return (
+      <div>
+        <PageHeader
+          eyebrow="Kalkulator HPP"
+          title="Menu & HPP"
+          description="HPP aktif memakai harga dasar yang disetujui pemilik. Harga beli baru hanya muncul sebagai simulasi sampai Anda menyetujuinya secara terpisah."
+          actions={
+            <>
+              <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setCsvOpen(true)}>
+                <FileSpreadsheet className="h-4 w-4" />
+                Impor CSV Resep
+              </button>
+              <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setAddOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Tambah Menu
+              </button>
+            </>
+          }
+        />
+
+        <EmptyState
+          compact
+          title="Belum ada menu & resep"
+          description="Tambahkan menu jualan pertama Anda untuk menghitung HPP aktif, simulasi kenaikan harga bahan, food cost, dan rekomendasi harga jual otomatis."
+          actions={
+            <>
+              <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setAddOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Tambah Menu Pertama
+              </button>
+              <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setCsvOpen(true)}>
+                <FileSpreadsheet className="h-4 w-4" />
+                Impor CSV Resep
+              </button>
+            </>
+          }
+        />
+
+        {/* Helpful overview preview cards (desktop/tablet only so mobile stays clean) */}
+        <div className="mt-5 hidden gap-4 md:grid md:grid-cols-3">
+          <div className="invoa-card border-emerald-500/25 p-5">
+            <Badge tone="green">HPP AKTIF (Resmi)</Badge>
+            <p className="mt-3 text-sm font-extrabold">Dasar Margin Terkunci</p>
+            <p className="mt-1 text-xs text-[var(--invoa-muted)]">
+              Menggunakan harga dasar bahan yang sudah Anda setujui. Tidak berubah mendadak.
+            </p>
+          </div>
+          <div className="invoa-card border-goldSpark/30 p-5">
+            <Badge tone="gold">
+              <Sparkles className="h-3 w-3" /> SIMULASI
+            </Badge>
+            <p className="mt-3 text-sm font-extrabold">Uji Kenaikan Harga Bahan</p>
+            <p className="mt-1 text-xs text-[var(--invoa-muted)]">
+              Lihat dampak food cost &amp; saran harga jual bulat Rp500 sebelum menyetujui harga baru.
+            </p>
+          </div>
+          <div className="invoa-card border-skyGlow/25 p-5">
+            <Badge tone="sky">
+              <Calculator className="h-3 w-3" /> CAMPAIGN
+            </Badge>
+            <p className="mt-3 text-sm font-extrabold">Kontrol Diskon Promo</p>
+            <p className="mt-1 text-xs text-[var(--invoa-muted)]">
+              Pantau sisa margin kotor saat diskon campaign diterapkan (1 diskon efektif/item).
+            </p>
+          </div>
+        </div>
+
+        <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Tambah Menu Baru">
+          <form onSubmit={handleAddMenu} className="space-y-3.5">
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold">Nama Menu *</span>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Contoh: Box Cookies Choco"
+                className="invoa-input"
+              />
+            </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold">Porsi/Batch</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={newBatch}
+                  onChange={(e) => setNewBatch(e.target.value)}
+                  className="invoa-input tabular-nums"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold">Harga Jual (Rp)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={newPrice}
+                  onChange={(e) => setNewPrice(e.target.value)}
+                  className="invoa-input tabular-nums"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold">Kemasan/Porsi</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={newPack}
+                  onChange={(e) => setNewPack(e.target.value)}
+                  className="invoa-input tabular-nums"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setAddOpen(false)}>
+                Batal
+              </button>
+              <button type="submit" className="invoa-btn invoa-btn-primary">
+                Simpan Menu
+              </button>
+            </div>
+          </form>
+        </Modal>
+
+        <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} dataset="recipe" />
+      </div>
+    );
+  }
+
   const activeCamp = campaigns.find((c) => c.active && c.menuId === menu.id);
-  const active = report?.active ?? computeMenuHpp(menu, ingredients, "active");
-  const simulated = report?.simulated ?? computeMenuHpp(menu, ingredients, "simulated", {
+  const active = computeMenuHpp(menu, ingredients, "active");
+  const simulated = computeMenuHpp(menu, ingredients, "simulated", {
     overrideSellingPriceRp: simPriceOverride ? Number(simPriceOverride) : undefined,
   });
-  const discounted = report ? report.discountedActive : activeCamp
+  const discounted = activeCamp
     ? computeMenuHpp(menu, ingredients, "active", { discountRp: activeCamp.discountRp })
     : null;
 
@@ -51,14 +183,20 @@ export function MenuHppPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="M11–M12 • Kalkulator PR #19"
+        eyebrow="Kalkulator HPP"
         title="Menu & HPP"
         description="HPP aktif memakai harga dasar yang disetujui pemilik. Harga beli baru hanya muncul sebagai simulasi sampai Anda menyetujuinya secara terpisah."
         actions={
-          <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setCsvOpen(true)}>
-            <FileSpreadsheet className="h-4 w-4" />
-            Impor CSV Resep
-          </button>
+          <>
+            <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setCsvOpen(true)}>
+              <FileSpreadsheet className="h-4 w-4" />
+              Impor CSV Resep
+            </button>
+            <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setAddOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Tambah Menu
+            </button>
+          </>
         }
       />
 
@@ -104,7 +242,7 @@ export function MenuHppPage() {
                     key={i.id}
                     type="button"
                     className="invoa-btn invoa-btn-primary min-h-[40px] px-3 text-xs"
-                    onClick={() => approveNewBasePrice(i.id, i.latestPurchasePriceRp, menu.id)}
+                    onClick={() => approveNewBasePrice(i.id, i.latestPurchasePriceRp)}
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Setujui Dasar Baru ({i.name})
@@ -130,7 +268,7 @@ export function MenuHppPage() {
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--invoa-border)] pt-3 text-xs">
               <div>
                 <p className="text-[var(--invoa-muted)]">Food Cost</p>
-                <p className="text-base font-extrabold text-emerald-400 tabular-nums">{active.foodCostPct}%</p>
+                <p className="text-base font-extrabold text-emerald-600 tabular-nums dark:text-emerald-400">{active.foodCostPct}%</p>
               </div>
               <div>
                 <p className="text-[var(--invoa-muted)]">Margin Kotor</p>
@@ -153,7 +291,7 @@ export function MenuHppPage() {
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--invoa-border)] pt-3 text-xs">
               <div>
                 <p className="text-[var(--invoa-muted)]">Food Cost Simulasi</p>
-                <p className="text-base font-extrabold text-goldSpark tabular-nums">{simulated.foodCostPct}%</p>
+                <p className="text-base font-extrabold text-amber-600 tabular-nums dark:text-goldSpark">{simulated.foodCostPct}%</p>
               </div>
               <div>
                 <p className="text-[var(--invoa-muted)]">Margin Kotor</p>
@@ -178,7 +316,7 @@ export function MenuHppPage() {
                 <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[var(--invoa-border)] pt-3 text-xs">
                   <div>
                     <p className="text-[var(--invoa-muted)]">Food Cost Promo</p>
-                    <p className="text-base font-extrabold text-skyGlow tabular-nums">{discounted.foodCostPct}%</p>
+                    <p className="text-base font-extrabold text-cobalt tabular-nums dark:text-skyGlow">{discounted.foodCostPct}%</p>
                   </div>
                   <div>
                     <p className="text-[var(--invoa-muted)]">Margin Promo</p>
@@ -221,7 +359,7 @@ export function MenuHppPage() {
                           {formatRupiah(line.unitPriceRp)}/{line.baseUnit}
                         </td>
                         <td className="py-3 pr-3 font-semibold tabular-nums">{formatRupiah(line.costRp)}</td>
-                        <td className={`py-3 font-bold tabular-nums ${changed ? "text-goldSpark" : ""}`}>
+                        <td className={`py-3 font-bold tabular-nums ${changed ? "text-amber-600 dark:text-goldSpark" : ""}`}>
                           {formatRupiah(simLine.costRp)}
                         </td>
                       </tr>
@@ -247,7 +385,7 @@ export function MenuHppPage() {
                 />
               </label>
 
-              <label hidden={!!remote}>
+              <label className="block">
                 <span className="mb-1 block text-xs font-semibold">Uji Harga Jual Manual (opsional)</span>
                 <input
                   type="number"
@@ -263,7 +401,7 @@ export function MenuHppPage() {
                 <p className="text-[11px] font-semibold text-[var(--invoa-muted)]">
                   Rekomendasi Harga Jual (pembulatan atas kelipatan Rp500)
                 </p>
-                <p className="mt-1 text-2xl font-extrabold text-skyGlow tabular-nums">
+                <p className="mt-1 text-2xl font-extrabold text-cobalt tabular-nums dark:text-skyGlow">
                   {formatRupiah(recommendedRounded)}
                 </p>
                 <p className="mt-1 text-xs text-[var(--invoa-muted)]">
@@ -274,6 +412,62 @@ export function MenuHppPage() {
           </section>
         </div>
       </StateGate>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Tambah Menu Baru">
+        <form onSubmit={handleAddMenu} className="space-y-3.5">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold">Nama Menu *</span>
+            <input
+              type="text"
+              required
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Contoh: Box Cookies Choco"
+              className="invoa-input"
+            />
+          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold">Porsi/Batch</span>
+              <input
+                type="number"
+                min={1}
+                value={newBatch}
+                onChange={(e) => setNewBatch(e.target.value)}
+                className="invoa-input tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold">Harga Jual (Rp)</span>
+              <input
+                type="number"
+                min={0}
+                value={newPrice}
+                onChange={(e) => setNewPrice(e.target.value)}
+                className="invoa-input tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold">Kemasan/Porsi</span>
+              <input
+                type="number"
+                min={0}
+                value={newPack}
+                onChange={(e) => setNewPack(e.target.value)}
+                className="invoa-input tabular-nums"
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setAddOpen(false)}>
+              Batal
+            </button>
+            <button type="submit" className="invoa-btn invoa-btn-primary">
+              Simpan Menu
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} dataset="recipe" />
     </div>

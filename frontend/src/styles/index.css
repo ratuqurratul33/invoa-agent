@@ -48,87 +48,102 @@
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+@layer components {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 
-.invoa-card {
-  background-color: var(--invoa-surface);
-  border: 1px solid var(--invoa-border);
-  border-radius: 1rem;
-}
+  .invoa-card {
+    background-color: var(--invoa-surface);
+    border: 1px solid var(--invoa-border);
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(11, 18, 54, 0.04);
+    transition: border-color 200ms ease, box-shadow 200ms ease;
+  }
 
-.invoa-card-alt {
-  background-color: var(--invoa-surface-alt);
-  border: 1px solid var(--invoa-border);
-  border-radius: 0.875rem;
-}
+  .invoa-card-alt {
+    background-color: var(--invoa-surface-alt);
+    border: 1px solid var(--invoa-border);
+    border-radius: 0.625rem;
+  }
 
-.invoa-input {
-  width: 100%;
-  min-height: 44px;
-  padding: 0.6rem 0.85rem;
-  border-radius: 0.75rem;
-  border: 1px solid var(--invoa-border);
-  background-color: var(--invoa-surface-alt);
-  color: var(--invoa-text);
-  font-size: 0.875rem;
-  outline: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
-}
+  .invoa-input {
+    width: 100%;
+    min-height: 42px;
+    padding: 0.55rem 0.85rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--invoa-border);
+    background-color: var(--invoa-surface-alt);
+    color: var(--invoa-text);
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  }
 
-.invoa-input:focus {
-  border-color: #2b46f5;
-  box-shadow: 0 0 0 3px rgba(43, 70, 245, 0.2);
-}
+  .invoa-input::placeholder {
+    color: var(--invoa-muted);
+    opacity: 0.75;
+  }
 
-.invoa-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  min-height: 44px;
-  padding: 0.55rem 1rem;
-  border-radius: 0.75rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  transition: all 150ms ease;
-  cursor: pointer;
-}
+  .invoa-input:focus {
+    border-color: #2b46f5;
+    box-shadow: 0 0 0 3px rgba(43, 70, 245, 0.18);
+  }
 
-.invoa-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
+  .invoa-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 40px;
+    padding: 0.5rem 0.95rem;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+    cursor: pointer;
+  }
 
-.invoa-btn-primary {
-  background: linear-gradient(135deg, #2b46f5 0%, #435cff 100%);
-  color: #ffffff;
-  box-shadow: 0 6px 18px rgba(43, 70, 245, 0.28);
-}
+  .invoa-btn:active:not(:disabled) {
+    transform: scale(0.975);
+  }
 
-.invoa-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
+  .invoa-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
 
-.invoa-btn-secondary {
-  background-color: var(--invoa-surface-alt);
-  color: var(--invoa-text);
-  border: 1px solid var(--invoa-border);
-}
+  .invoa-btn-primary {
+    background: linear-gradient(135deg, #2b46f5 0%, #435cff 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgba(43, 70, 245, 0.28);
+  }
 
-.invoa-btn-secondary:hover:not(:disabled) {
-  border-color: rgba(96, 181, 255, 0.5);
-}
+  .invoa-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
 
-.invoa-btn-ghost {
-  background: transparent;
-  color: var(--invoa-muted);
-}
+  .invoa-btn-secondary {
+    background-color: var(--invoa-surface-alt);
+    color: var(--invoa-text);
+    border: 1px solid var(--invoa-border);
+  }
 
-.invoa-btn-ghost:hover:not(:disabled) {
-  color: var(--invoa-text);
-  background-color: var(--invoa-surface-alt);
+  .invoa-btn-secondary:hover:not(:disabled) {
+    border-color: rgba(96, 181, 255, 0.5);
+  }
+
+  .invoa-btn-ghost {
+    background: transparent;
+    color: var(--invoa-muted);
+  }
+
+  .invoa-btn-ghost:hover:not(:disabled) {
+    color: var(--invoa-text);
+    background-color: var(--invoa-surface-alt);
+  }
 }
 
 .invoa-hero-bg {
@@ -245,6 +260,34 @@ html.dark .hitl-scope .hitl-impact-grid small.neg { color: #fca5a5; }
 .hitl-scope .hitl-spinner {
   border-color: rgba(96, 181, 255, 0.28);
   border-top-color: #2b46f5;
+}
+
+@keyframes voaFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.voa-companion-float {
+  animation: voaFloat 3.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voa-companion-float {
+    animation: none;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media print {
