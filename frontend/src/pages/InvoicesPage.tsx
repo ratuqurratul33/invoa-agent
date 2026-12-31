@@ -111,23 +111,23 @@ export function InvoicesPage() {
     ]);
   }
 
-  function handleInlinePartnerSubmit(e: React.FormEvent) {
+  async function handleInlinePartnerSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!newPartnerName.trim()) return;
-    const created = addPartner({
+    const created = await addPartner({
       role: "customer",
       name: newPartnerName,
       phone: newPartnerPhone || "-",
     });
     // Preserves draft lines & immediately selects the newly created partner!
-    setCustomerId(created.id);
+    if (created) setCustomerId(created.id);
     setNewPartnerName("");
     setNewPartnerPhone("");
     setInlinePartnerOpen(false);
   }
 
-  function handleCreateSubmit(issueNow: boolean) {
-    const res = createInvoice({
+  async function handleCreateSubmit(issueNow: boolean) {
+    const res = await createInvoice({
       customerId,
       dueDate,
       lines,

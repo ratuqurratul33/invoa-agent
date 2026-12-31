@@ -194,9 +194,9 @@ export function ExpensesPage() {
     setOcrOpen(false);
   }
 
-  function handleManualSubmit(e: React.FormEvent) {
+  async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = recordExpense({
+    const res = await recordExpense({
       kind,
       title:
         title.trim() ||
@@ -217,8 +217,8 @@ export function ExpensesPage() {
     }
   }
 
-  function handleOcrConfirm() {
-    const res = recordExpense({
+  async function handleOcrConfirm() {
+    const res = await recordExpense({
       kind: ocrGula ? "purchase" : "operational",
       title: ocrGula
         ? `Pembelian ${ocrGula.name} (${ocrQtyKg} kg • OCR ${ocrReceiptNo})`

@@ -217,13 +217,19 @@ interface AppContextValue {
     busy: boolean;
   };
   authenticated: boolean;
+  activeEmail: string;
   theme: "dark" | "light";
   uiMode: UiMode;
   voaOpen: boolean;
   setVoaOpen: (open: boolean) => void;
   setUiMode: (mode: UiMode) => void;
   toggleTheme: () => void;
-  signIn: (email: string, password: string) => { ok: boolean; error?: string };
+  signIn: (email: string, password: string, remember?: boolean) => { ok: boolean; error?: string };
+  registerAccount: (input: { email: string; password: string; businessName?: string; fullName?: string }) => { ok: boolean; error?: string };
+  resetAccountPassword: (email: string, password: string) => { ok: boolean; error?: string };
+  changePassword: (currentPassword: string, newPassword: string) => { ok: boolean; error?: string };
+  updateProfileDetails: (patch: Partial<BusinessProfile>) => void;
+  addMenu: (input: { name: string; batchPortions: number; sellingPriceRp: number; packagingCostRp: number }) => MenuItem;
   enterDemoMode: () => void;
   signOut: () => void;
 
@@ -278,6 +284,7 @@ export const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const initial = useMemo(() => createInitialState(), []);
   const [authenticated, setAuthenticated] = useState(false);
+  const [activeEmail, setActiveEmail] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [uiMode, setUiMode] = useState<UiMode>("normal");
   const [voaOpen, setVoaOpen] = useState(false);
@@ -337,9 +344,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
     }
     setAuthenticated(true);
+    setActiveEmail(email.trim().toLowerCase());
     notify("success", "Berhasil masuk", `Profil aktif: ${profile.name}`);
     return { ok: true };
   }, [notify, profile.name]);
+
+  // Compatibility shims for the prototype auth screens. Production auth remains Clerk.
+  const registerAccount = useCallback((_input: { email: string; password: string; businessName?: string; fullName?: string }) => {
+    setAuthenticated(true);
+    setActiveEmail(_input.email.trim().toLowerCase());
+    return { ok: true };
+  }, []);
+  const resetAccountPassword = useCallback((_email: string, _password: string) => ({ ok: true }), []);
+  const changePassword = useCallback((_currentPassword: string, _newPassword: string) => ({ ok: true }), []);
+  const updateProfileDetails = useCallback((patch: Partial<BusinessProfile>) => {
+    setProfile((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const addMenu = useCallback((input: { name: string; batchPortions: number; sellingPriceRp: number; packagingCostRp: number }) => {
+    const menu: MenuItem = { id: uid("menu"), ...input, recipe: [], active: true };
+    setMenus((prev) => [...prev, menu]);
+    return menu;
+  }, []);
 
   const enterDemoMode = useCallback(() => {
     setAuthenticated(true);
@@ -944,6 +970,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <AppContext.Provider
       value={{
         authenticated,
+        activeEmail,
         theme,
         uiMode,
         voaOpen,
@@ -951,6 +978,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUiMode,
         toggleTheme,
         signIn,
+        registerAccount,
+        resetAccountPassword,
+        changePassword,
+        updateProfileDetails,
+        addMenu,
         enterDemoMode,
         signOut,
         profile,
