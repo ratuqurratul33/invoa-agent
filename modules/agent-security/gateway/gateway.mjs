@@ -17,18 +17,135 @@ export class Budget extends DurableObject {
 }
 
 // Only deployment settings select the provider. Never follow a client URL or redirect.
+const cooldown = new Map();
+let poolCursor = 0;
+
+function poolCandidates(env) {
+  const routes = [];
+  if (env.NINE_ROUTER_BASE && env.NINE_ROUTER_KEY) {
+    const base = URL.canParse(env.NINE_ROUTER_BASE) && new URL(env.NINE_ROUTER_BASE);
+    const okTunnel =
+      !base?.hostname?.endsWith(".trycloudflare.com") ||
+      Number(env.TUNNEL_UNTIL) > Date.now();
+    if (base && base.protocol === "https:" && base.origin === env.NINE_ROUTER_BASE && okTunnel) {
+      routes.push({
+        id: "9router/frontier",
+        endpoint: base.origin + "/v1/chat/completions",
+        key: env.NINE_ROUTER_KEY,
+        options: { model: "frontier", max_tokens: 512 },
+        timeoutMs: 7000,
+      });
+    }
+  }
+  const groups = [];
+  if (env.GROQ_API_KEY?.trim()) {
+    groups.push(
+      ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"].map((model) => ({
+        id: "groq/" + model,
+        endpoint: "https://api.groq.com/openai/v1/chat/completions",
+        key: env.GROQ_API_KEY.trim(),
+        options: { model, max_tokens: 512 },
+        timeoutMs: 8000,
+      })),
+    );
+  }
+  if (env.GEMINI_API_KEY?.trim()) {
+    groups.push(
+      ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"].map((model) => ({
+        id: "gemini/" + model,
+        endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        key: env.GEMINI_API_KEY.trim(),
+        options: { model, max_tokens: 512 },
+        timeoutMs: 10000,
+      })),
+    );
+  }
+  const secondary = [];
+  if (env.OPENROUTER_API_KEY?.trim()) {
+    secondary.push(
+      [
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      ].map((model) => ({
+        id: "openrouter/" + model,
+        endpoint: "https://openrouter.ai/api/v1/chat/completions",
+        key: env.OPENROUTER_API_KEY.trim(),
+        options: { model, max_tokens: 512 },
+        timeoutMs: 10000,
+      })),
+    );
+  }
+  if (env.NVIDIA_API_KEY?.trim()) {
+    secondary.push(
+      ["nvidia/nemotron-3.5-lightning-30b-a3b"].map((model) => ({
+        id: "nvidia/" + model,
+        endpoint: "https://integrate.api.nvidia.com/v1/chat/completions",
+        key: env.NVIDIA_API_KEY.trim(),
+        options: { model, max_tokens: 512 },
+        timeoutMs: 10000,
+      })),
+    );
+  }
+  if (env.OLLAMA_API_KEY?.trim()) {
+    secondary.push(
+      ["glm-5.3-flash", "mimo-v2.6-flash"].map((model) => ({
+        id: "ollama/" + model,
+        endpoint: "https://ollama.com/v1/chat/completions",
+        key: env.OLLAMA_API_KEY.trim(),
+        options: { model, max_tokens: 512 },
+        timeoutMs: 10000,
+      })),
+    );
+  }
+  if (env.OPENCODE_API_KEY?.trim()) {
+    secondary.push(
+      ["deepseek-v4.1-flash-free", "mimo-v2.6-flash-free"].map((model) => ({
+        id: "opencode/" + model,
+        endpoint: "https://opencode.ai/zen/v1/chat/completions",
+        key: env.OPENCODE_API_KEY.trim(),
+        options: { model, max_tokens: 512 },
+        timeoutMs: 10000,
+      })),
+    );
+  }
+  const interleave = (gs) => {
+    const out = [];
+    const maxLen = Math.max(0, ...gs.map((g) => g.length));
+    for (let i = 0; i < maxLen; i++) for (const g of gs) if (g[i]) out.push(g[i]);
+    return out;
+  };
+  const primaryList = interleave(groups);
+  const secondaryList = interleave(secondary);
+  const now = Date.now();
+  const rotate = (list) => {
+    if (!list.length) return [];
+    const start = poolCursor % list.length;
+    poolCursor = (poolCursor + 1) % list.length;
+    const rotated = [...list.slice(start), ...list.slice(0, start)];
+    const ready = rotated.filter((c) => (cooldown.get(c.id) ?? 0) <= now);
+    return ready.length ? ready : rotated;
+  };
+  routes.push(...[...rotate(primaryList), ...rotate(secondaryList)].slice(0, 5));
+  return routes;
+}
+
 function provider(env) {
+  if (env.PROVIDER === "pool") {
+    const list = poolCandidates(env);
+    return list.length ? list : null;
+  }
   if (env.PROVIDER === "9router" && env.NINE_ROUTER_BASE && env.NINE_ROUTER_KEY) {
     const base = URL.canParse(env.NINE_ROUTER_BASE) && new URL(env.NINE_ROUTER_BASE);
     if (!base || base.protocol !== "https:" || base.origin !== env.NINE_ROUTER_BASE) return null;
     if (base.hostname.endsWith(".trycloudflare.com") &&
         !(Number(env.TUNNEL_UNTIL) > Date.now())) return null;
-    return { endpoint: base.origin + "/v1/chat/completions", key: env.NINE_ROUTER_KEY,
-      options: {model:"frontier", max_tokens:512} };
+    return [{ id: "9router/frontier", endpoint: base.origin + "/v1/chat/completions", key: env.NINE_ROUTER_KEY,
+      options: {model:"frontier", max_tokens:512}, timeoutMs: 16000 }];
   }
   if (env.PROVIDER === "openai" && env.OPENAI_API_KEY && env.OPENAI_MODEL) {
-    return { endpoint:"https://api.openai.com/v1/chat/completions", key:env.OPENAI_API_KEY,
-      options:{model:env.OPENAI_MODEL, store:false, max_completion_tokens:512} };
+    return [{ id: "openai/" + env.OPENAI_MODEL, endpoint:"https://api.openai.com/v1/chat/completions", key:env.OPENAI_API_KEY,
+      options:{model:env.OPENAI_MODEL, store:false, max_completion_tokens:512}, timeoutMs: 16000 }];
   }
   return null;
 }
@@ -91,19 +208,37 @@ async function handle(req, env) {
   } catch { return reply(400); }
   if (!valid(body)) return reply(400);
   if (!await env.LIMITS.getByName("team").reserve(...limits)) return reply(429);
-  const response = await fetch(target.endpoint, {
-    method:"POST", redirect:"manual", signal:AbortSignal.timeout(16000),
-    headers:{"Authorization":"Bearer " + target.key,"Content-Type":"application/json"},
-    body:JSON.stringify({
-      ...target.options, messages:body.messages, tools:body.tools,
-      stream:false, tool_choice:"auto", parallel_tool_calls:false
-    })
-  });
-  if (!response.ok) return reply(response.status === 429 ? 429 : 502);
-  const message = (await response.json())?.choices?.[0]?.message;
-  if (message?.role !== "assistant") return reply(502);
-  const {content, tool_calls} = message;
-  return reply(200, {choices:[{message:{role:"assistant",content,tool_calls}}]});
+  let lastStatus = 502;
+  for (const candidate of target) {
+    try {
+      const response = await fetch(candidate.endpoint, {
+        method:"POST", redirect:"manual", signal:AbortSignal.timeout(candidate.timeoutMs ?? 16000),
+        headers:{"Authorization":"Bearer " + candidate.key,"Content-Type":"application/json"},
+        body:JSON.stringify({
+          ...candidate.options, messages:body.messages, tools:body.tools,
+          stream:false, tool_choice:"auto", parallel_tool_calls:false
+        })
+      });
+      if (!response.ok) {
+        lastStatus = response.status === 429 ? 429 : 502;
+        cooldown.set(candidate.id, Date.now() + (response.status === 429 ? 90000 : 30000));
+        continue;
+      }
+      const message = (await response.json())?.choices?.[0]?.message;
+      if (message?.role !== "assistant") {
+        lastStatus = 502;
+        cooldown.set(candidate.id, Date.now() + 30000);
+        continue;
+      }
+      cooldown.delete(candidate.id);
+      const {content, tool_calls} = message;
+      return reply(200, {choices:[{message:{role:"assistant",content,tool_calls}}]});
+    } catch {
+      lastStatus = 502;
+      cooldown.set(candidate.id, Date.now() + 30000);
+    }
+  }
+  return reply(lastStatus);
 }
 
 export default {

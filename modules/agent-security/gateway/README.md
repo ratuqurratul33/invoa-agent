@@ -9,13 +9,13 @@ juga bisa mengakses layanan, sehingga batasi akses pengelola.
 
 ## Provider
 
-Default PROVIDER=9router dengan combo frontier, ENABLED=false. Tidak ada fallback
-otomatis ke OpenAI. Untuk penggunaan bersama, gunakan hanya akun dan lisensi yang
-mengizinkan akses tim. Jangan membagikan sesi ChatGPT pribadi.
-Simpan NINE_ROUTER_BASE (origin HTTPS tanpa garis miring akhir atau /v1) dan
-NINE_ROUTER_KEY sebagai secrets Worker, serta GATEWAY_KEY terpisah.
-Worker publik tidak bisa menjangkau loopback laptop. Untuk API resmi pilih
-PROVIDER=openai dan gunakan OPENAI_API_KEY sebagai pengganti dua secret router.
+Default `PROVIDER=pool` (rotasi langsung lintas provider gratis seperti `INVOA/worker`, tanpa bergantung pada laptop atau Quick Tunnel), `ENABLED=false` di `wrangler.toml`.
+- Saat `PROVIDER=pool`: bila `NINE_ROUTER_BASE`/`NINE_ROUTER_KEY` aktif (HTTPS valid & tunnel belum kedaluwarsa), Worker mencoba combo `frontier` lebih dulu lalu otomatis failover round-robin dengan cooldown ke secret gratis yang terpasang (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY`, `OLLAMA_API_KEY`, `OPENCODE_API_KEY`). **Tidak ada fallback otomatis ke OpenAI berbayar.**
+- Saat `PROVIDER=9router`: hanya memakai `NINE_ROUTER_BASE` (origin HTTPS tanpa garis miring akhir atau `/v1`) dan `NINE_ROUTER_KEY` (combo `frontier`).
+- Saat `PROVIDER=openai`: hanya memakai `OPENAI_API_KEY` resmi.
+Untuk penggunaan bersama, gunakan hanya akun dan lisensi yang mengizinkan akses tim. Jangan membagikan sesi ChatGPT pribadi. Simpan semua kunci sebagai secrets Worker, serta `GATEWAY_KEY` terpisah.
+
+Untuk mematikan gateway publik kapan saja: jalankan `npx wrangler deploy` (tanpa `--var ENABLED:true`), karena default `ENABLED` di `wrangler.toml` adalah `false` (seluruh permintaan langsung ditolak `503`).
 
 ## Lokal
 

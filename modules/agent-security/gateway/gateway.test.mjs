@@ -109,3 +109,30 @@ test("temporary tunnel fails closed without a valid deadline", async t=>{
   const post=setup(t,{...router,NINE_ROUTER_BASE:"https://temporary.trycloudflare.com",TUNNEL_UNTIL:"1"},ok);
   assert.equal((await post()).status,503);
 });
+test("pool mode fails over from unavailable 9router to free Groq/Gemini without paid OpenAI", async t=>{
+  const seen=[];
+  const post=setup(t,{
+    PROVIDER:"pool",
+    NINE_ROUTER_BASE:"https://router.test",
+    NINE_ROUTER_KEY:"router-test",
+    GROQ_API_KEY:"groq-test",
+    GEMINI_API_KEY:"gemini-test",
+    OPENAI_API_KEY:"paid-never-used",
+  },async req=>{
+    const b=await req.json();
+    seen.push([req.url,b.model]);
+    if(req.url.startsWith("https://router.test")) return new Response("down",{status:502});
+    if(req.url.includes("api.groq.com")) return ok();
+    return new Response("unexpected",{status:500});
+  });
+  const r=await post();
+  assert.equal(r.status,200);
+  assert.equal(seen[0][0],"https://router.test/v1/chat/completions");
+  assert.equal(seen[0][1],"frontier");
+  assert.ok(seen.some(([u])=>u.includes("api.groq.com")));
+  assert.ok(seen.every(([u])=>!u.includes("api.openai.com")));
+});
+test("pool mode returns 503 when no free or router secrets exist (never uses OpenAI)", async t=>{
+  const post=setup(t,{PROVIDER:"pool",OPENAI_API_KEY:"paid-never-used"},ok);
+  assert.equal((await post()).status,503);
+});
