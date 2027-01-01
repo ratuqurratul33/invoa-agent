@@ -57,7 +57,15 @@ Alur satu pesan (`assistant::Assistant::respond`, fitur `postgres`):
 
 Jika model gagal, kalimat pembelian yang lengkap tetap dibaca secara lokal. Kalimat lain menerima `AI_UNAVAILABLE` agar UI menawarkan form manual.
 
-**Endpoint** `POST /api/agent/drafts` ada di `backend/src/agent.rs`. Body: `{"prompt": "...", "source": "AI"}` dengan JWT Clerk dan `Idempotency-Key`. Respons sukses memakai envelope v1 dan `data.kind` berisi `draft`, `clarify` atau `answer`, sesuai `AgentDraftResponse` di `web/src/types.ts`. Mengulang key yang sama mengembalikan draft yang sama. Tanpa `AGENT_LLM_*`, hanya kalimat pembelian lengkap yang terbaca.
+**Endpoint** `POST /api/agent/drafts` ada di `backend/src/agent.rs`. Body: `{"prompt": "...", "source": "AI"}` dengan JWT Clerk dan `Idempotency-Key`. Respons sukses memakai envelope v1 dan `data.kind` berisi `draft`, `clarify` atau `answer`, sesuai `AgentDraftResponse` di `web/src/types.ts`. Mengulang key yang sama mengembalikan draft yang sama. Tanpa `AGENT_LLM_*`, perintah lengkap yang dikenali lokal tetap dapat diproses.
+
+### Simulasi HPP dan biaya operasional
+
+Gunakan endpoint draft yang sama. Model memilih tool dari pesan tersamar. Server mengambil nominal, akun dan menu dari pesan serta profil aktif.
+
+- "Simulasi HPP Mochi Original Box kalau harga jual 25rb" atau "Simulasi HPP Mochi Original Box jika Gula Pasir Rp17.500/kg" menghasilkan jawaban dari kalkulator tim. Gunakan nama menu lengkap dan satu skenario per pesan. Harga aktif tidak berubah.
+- "Catat biaya listrik 50rb dari Kas Utama" menghasilkan prepare_expense_draft. Revisi menerima amount_rp dan note. Approval memeriksa ulang saldo dan mencatat biaya beserta arus kas keluar dalam transaksi yang sama. Stok tetap. Pembatalan tidak mendebit kas.
+- Di folder backend, jalankan cargo test business_tools -- --ignored --nocapture dengan TEST_DB PostgreSQL lokal sekali pakai. Set INVOA_LIVE_TEST=1 untuk menggunakan penyedia AGENT_LLM_* dan periksa log pemilihan tool. Gunakan data sintetis saja.
 
 `POST /api/agent/drafts/{id}/revise`, `/approve` dan `/cancel` memakai berkas yang sama. `approve` mengunci kas dan stok, menolak bila nilainya berubah sejak pratinjau, lalu menyimpan pembelian lewat `backend/src/purchase.rs` dalam satu transaksi: kas, stok, harga beli terakhir, riwayat harga dan audit. Harga dasar HPP tidak berubah. `purchase::lock` dan `purchase::record` bisa dipakai ulang oleh `POST /api/v1/purchases`. Setelah draft disetujui, jumlah dan totalnya tidak dipakai lagi untuk percakapan berikutnya.
 

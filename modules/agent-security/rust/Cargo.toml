@@ -9,6 +9,7 @@ name = "invoa_agent_security"
 path = "src/lib.rs"
 
 [dependencies]
+invoa-hpp-calculator = { path = "../../hpp-calculator", optional = true }
 axum = "0.8"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 serde = { version = "1", features = ["derive"] }
@@ -20,7 +21,7 @@ tracing = { version = "0.1", optional = true }
 
 [features]
 llm = ["dep:reqwest", "dep:tracing"]
-postgres = ["dep:sqlx"]
+postgres = ["dep:invoa-hpp-calculator", "dep:sqlx"]
 
 [dev-dependencies]
 rand = "0.10"

@@ -1002,6 +1002,7 @@ name = "invoa-agent-security"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "invoa-hpp-calculator",
  "jsonwebtoken",
  "reqwest",
  "serde",
@@ -1030,6 +1031,13 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "invoa-hpp-calculator"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

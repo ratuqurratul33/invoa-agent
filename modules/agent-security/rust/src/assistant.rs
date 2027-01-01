@@ -23,6 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod business;
 const ACTION: &str = "prepare_purchase_draft";
 const CREATE: &str = "agent_draft.create";
 const DRAFT_MINUTES: i32 = 15;
@@ -79,6 +80,12 @@ impl<M: Model> Assistant<M> {
             return Ok(Reply::Draft { draft });
         }
         let catalog = load_catalog(pool, scope).await?;
+        if let Some(reply) = business::respond(&self.model, pool, scope, &catalog, &message).await?
+        {
+            // Do not put simulation amounts or expense data into purchase slots.
+            saved.settle();
+            return Ok(reply);
+        }
         // A failed message leaves the context unchanged, so it can be sent again.
         let mut next = saved.clone();
         let messages = next.listen(prompt, &catalog);
@@ -235,6 +242,48 @@ async fn store_draft(
         status: ToolStepStatus::Done,
     })
     .into();
+    persist(
+        tx,
+        scope,
+        message,
+        Preview {
+            action: ACTION,
+            title: format!("Pembelian {}", purchase.ingredient),
+            summary,
+            amount_rp: purchase.total_rp,
+            impact,
+            payload,
+            steps,
+        },
+    )
+    .await
+}
+
+struct Preview {
+    action: &'static str,
+    title: String,
+    summary: String,
+    amount_rp: i64,
+    impact: DraftImpact,
+    payload: Value,
+    steps: Vec<ToolStep>,
+}
+
+async fn persist(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: &ProfileScope,
+    message: &Message<'_>,
+    preview: Preview,
+) -> Result<Box<DraftPlan>, StoreError> {
+    let Preview {
+        action,
+        title,
+        summary,
+        amount_rp,
+        impact,
+        payload,
+        steps,
+    } = preview;
     let id: String = sqlx::query_scalar(
         "INSERT INTO agent_plans (id, profile_id, action, summary, payload_json, impact_json,
              steps_json, status, expires_at)
@@ -243,7 +292,7 @@ async fn store_draft(
          RETURNING id",
     )
     .bind(scope.profile_id())
-    .bind(ACTION)
+    .bind(action)
     .bind(&summary)
     .bind(&payload)
     .bind(Json(&impact))
@@ -270,12 +319,12 @@ async fn store_draft(
         profile_id: scope.profile_id().into(),
         version: 1,
         status: DraftStatus::AwaitingApproval,
-        action: ACTION.into(),
-        title: format!("Pembelian {}", purchase.ingredient),
+        action: action.into(),
+        title,
         summary,
         quantity: payload["quantity"].as_f64(),
-        unit: Some(purchase.unit.name().into()),
-        amount_rp: purchase.total_rp,
+        unit: payload["unit"].as_str().map(Into::into),
+        amount_rp,
         impact,
         steps,
         payload,
@@ -387,6 +436,36 @@ pub async fn revise(
         Decision::Replay(outcome) => return Ok(outcome),
         Decision::Open(open) => open,
     };
+    if open.action == business::EXPENSE {
+        let mut plan = open.plan(
+            DraftStatus::AwaitingApproval,
+            open.payload["title"].as_str().unwrap_or_default().into(),
+        );
+        if patch.quantity.is_some() || (patch.amount_rp.is_none() && patch.note.is_none()) {
+            return Err(invalid("Ubah nominal atau catatan biaya.").into());
+        }
+        if let Some(note) = &patch.note {
+            plan.payload["note"] = json!(note);
+        }
+        if let Some(amount) = patch.amount_rp {
+            plan.payload["amount_rp"] = json!(amount);
+            plan.amount_rp = amount;
+        }
+        let (impact, summary) =
+            business::expense_preview(open.connection(), scope, &plan.payload).await?;
+        plan.impact = impact;
+        plan.summary = summary;
+        plan.version += 1;
+        return open
+            .revise(Revision {
+                summary: &plan.summary,
+                payload: &plan.payload,
+                impact: &plan.impact,
+                lifetime_minutes: DRAFT_MINUTES,
+                result: json!(plan),
+            })
+            .await;
+    }
     let stored = open.payload.clone();
     let text = |field: &str| stored[field].as_str().unwrap_or_default();
     let unit = Unit::parse(text("unit"))

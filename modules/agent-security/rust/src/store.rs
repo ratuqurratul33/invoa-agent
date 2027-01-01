@@ -235,7 +235,10 @@ impl OpenDraft {
             summary: self.summary.clone(),
             quantity: self.payload["quantity"].as_f64(),
             unit: self.payload["unit"].as_str().map(Into::into),
-            amount_rp: self.payload["total_price_rp"].as_i64().unwrap_or_default(),
+            amount_rp: self.payload["total_price_rp"]
+                .as_i64()
+                .or_else(|| self.payload["amount_rp"].as_i64())
+                .unwrap_or_default(),
             impact: self.impact.clone(),
             steps: self.steps.clone(),
             payload: self.payload.clone(),

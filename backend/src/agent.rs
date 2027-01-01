@@ -165,7 +165,12 @@ async fn approve(
     .await
     .map_err(|error| failure(id, error))?;
     let data = outcome.data["result"].clone();
-    Ok(success(id, data, "Pembelian tersimpan"))
+    let message = if data.get("expense_id").is_some() {
+        "Biaya operasional tersimpan"
+    } else {
+        "Pembelian tersimpan"
+    };
+    Ok(success(id, data, message))
 }
 
 /// Closes the draft. Cash and stock stay the same.
@@ -221,6 +226,53 @@ async fn save(
         Decision::Open(open) => open,
     };
     let invalid = || ApiError::new(ErrorCode::InvalidInput, "Draft ini tidak dapat disimpan.");
+    if open.action == "prepare_expense_draft" {
+        let plan = open.plan(
+            DraftStatus::Approved,
+            open.payload["title"]
+                .as_str()
+                .ok_or_else(invalid)?
+                .to_owned(),
+        );
+        let amount = plan.amount_rp;
+        let account = plan.payload["cash_account"].as_str().ok_or_else(invalid)?;
+        let date = plan.payload["transaction_date"]
+            .as_str()
+            .ok_or_else(invalid)?;
+        if amount <= 0
+            || plan.impact.cash_before_rp.checked_sub(amount) != Some(plan.impact.cash_after_rp)
+        {
+            return Err(invalid().into());
+        }
+        let db = open.connection();
+        // Compare-and-debit under the same transaction as the approval and audit.
+        let changed = sqlx::query(
+            "UPDATE cash_accounts SET balance_rp=balance_rp-$3, updated_at=now()
+            WHERE profile_id=$1 AND id=$2 AND is_active AND balance_rp=$4 AND balance_rp >= $3",
+        )
+        .bind(scope.profile_id())
+        .bind(account)
+        .bind(amount)
+        .bind(plan.impact.cash_before_rp)
+        .execute(&mut *db)
+        .await?;
+        if changed.rows_affected() != 1 {
+            return Err(ApiError::new(
+                ErrorCode::ConflictVersion,
+                "Saldo berubah. Tinjau ulang biaya.",
+            )
+            .into());
+        }
+        let expense_id:String=sqlx::query_scalar("INSERT INTO expenses(id,profile_id,cash_account_id,title,amount_rp,expense_date,source_channel,notes,idempotency_key)
+            VALUES(gen_random_uuid()::text,$1,$2,$3,$4,$5::text::date,'ai',$6,$7) RETURNING id")
+            .bind(scope.profile_id()).bind(account).bind(&plan.title).bind(amount).bind(date).bind(plan.payload["note"].as_str()).bind(request.draft_id).fetch_one(&mut *db).await?;
+        sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,notes,occurred_at)
+            VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'expense',$4,$5,($6::text::date + (now() AT TIME ZONE 'Asia/Jakarta')::time) AT TIME ZONE 'Asia/Jakarta')")
+            .bind(scope.profile_id()).bind(account).bind(amount).bind(&expense_id).bind(&plan.title).bind(date).execute(db).await?;
+        return open
+            .approve(json!({"draft":plan,"expense_id":expense_id}))
+            .await;
+    }
     if open.action != "prepare_purchase_draft" {
         return Err(invalid().into());
     }
@@ -531,6 +583,183 @@ mod tests {
         let (status, reply) = send(app, Some(token), Some(key), BUY).await;
         assert_eq!(status, 200, "{reply}");
         reply["data"]["draft"]["id"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn business_tools() {
+        let pool = common::database().await;
+        let model = if std::env::var_os("INVOA_LIVE_TEST").is_some() {
+            let _ = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::INFO)
+                .try_init();
+            dotenvy::dotenv().ok();
+            Some(
+                ChatCompletions::from_env()
+                    .unwrap()
+                    .expect("local provider"),
+            )
+        } else {
+            None
+        };
+        let app = app(Some(pool.clone()), model);
+        let token = token("user_clerkMochi");
+        let ask = async |key: &str, prompt: &str| {
+            send(
+                &app,
+                Some(&token),
+                Some(key),
+                &json!({"prompt":prompt,"source":"AI"}).to_string(),
+            )
+            .await
+            .1
+        };
+        let hpp = ask(
+            "hpp",
+            "Simulasi HPP Mochi Original Box kalau harga jual 25rb",
+        )
+        .await;
+        assert!(
+            hpp["data"]["answer"]
+                .as_str()
+                .is_some_and(|s| s.contains("Rp25000") && s.contains("food cost")),
+            "{hpp}"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT selling_price_rp FROM menu_items WHERE id='menu_mochi_original'"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            20000
+        );
+        for (key, prompt) in [
+            ("multi", "catat biaya listrik 10rb dan 20rb"),
+            ("cancel", "jangan catat biaya listrik 10rb"),
+            ("amb", "HPP menu lain"),
+        ] {
+            assert_eq!(ask(key, prompt).await["data"]["kind"], "clarify");
+        }
+        let by_cost = ask(
+            "hpp2",
+            "Simulasi HPP Mochi Original Box jika Gula Pasir Rp17.500/kg",
+        )
+        .await;
+        assert!(
+            by_cost["data"]["answer"]
+                .as_str()
+                .is_some_and(|s| s.contains("Rp6550") && s.contains("Rp6300")),
+            "{by_cost}"
+        );
+        let prompt = "Catat biaya listrik 50rb dari Kas Utama";
+        let first = ask("expense", prompt).await;
+        let draft = &first["data"]["draft"];
+        assert_eq!(draft["amount_rp"], 50000, "{first}");
+        assert_eq!(draft["title"], "listrik");
+        assert_eq!(ask("expense", prompt).await["data"]["draft"], *draft);
+        let id = draft["id"].as_str().unwrap();
+        let (status, revised) = send_to(
+            &app,
+            &format!("/{id}/revise"),
+            Some(&token),
+            Some("rev"),
+            r#"{"expected_version":1,"patch":{"amount_rp":45000}}"#,
+        )
+        .await;
+        assert_eq!(status, 200, "{revised}");
+        assert_eq!(ledger(&pool).await, UNTOUCHED);
+        let path = format!("/{id}/approve");
+        let other = self::token("user_clerkOther");
+        assert_ne!(
+            send_to(
+                &app,
+                &path,
+                Some(&other),
+                Some("wrong-owner"),
+                r#"{"expected_version":2}"#
+            )
+            .await
+            .0,
+            200
+        );
+        assert_ne!(
+            send_to(&app, &path, Some(&token), Some("old"), V1).await.0,
+            200
+        );
+        let approve = || {
+            send_to(
+                &app,
+                &path,
+                Some(&token),
+                Some("approve"),
+                r#"{"expected_version":2}"#,
+            )
+        };
+        let (a, b) = tokio::join!(approve(), approve());
+        assert_eq!(a.0, 200, "{a:?}");
+        assert_eq!(a.1["data"], b.1["data"]);
+        assert_eq!(a.1["data"]["draft"]["amount_rp"], 45000);
+        let after = ledger(&pool).await;
+        assert_eq!((after.0, after.1), (955000, 5000));
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM expenses e JOIN cash_movements c ON c.source_id=e.id WHERE c.source_type='expense' AND c.amount_rp=e.amount_rp AND e.amount_rp=45000").fetch_one(&pool).await.unwrap(),1);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn expense_cancel_and_changed_balance_do_not_post() {
+        let pool = common::database().await;
+        let app = app(Some(pool.clone()), None);
+        let token = token("user_clerkMochi");
+        for key in ["cancelled", "stale"] {
+            let (_, body) = send(
+                &app,
+                Some(&token),
+                Some(key),
+                r#"{"prompt":"catat biaya sewa 100rb dari kas utama","source":"AI"}"#,
+            )
+            .await;
+            let id = body["data"]["draft"]["id"].as_str().expect("expense draft");
+            if key == "cancelled" {
+                assert_eq!(
+                    send_to(
+                        &app,
+                        &format!("/{id}/cancel"),
+                        Some(&token),
+                        Some("drop"),
+                        V1
+                    )
+                    .await
+                    .0,
+                    200
+                );
+            } else {
+                sqlx::query("UPDATE cash_accounts SET balance_rp=990000 WHERE id='cash_kas_utama'")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            let before = ledger(&pool).await;
+            let (status, _) = send_to(
+                &app,
+                &format!("/{id}/approve"),
+                Some(&token),
+                Some(&format!("approve-{key}")),
+                V1,
+            )
+            .await;
+            assert_ne!(status, 200);
+            assert_eq!(before, ledger(&pool).await);
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM expenses WHERE source_channel='ai'"
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+                0
+            );
+        }
     }
 
     /// The acceptance numbers of the team: Rp1.000.000 and 5 kg become Rp825.000 and 15 kg once.

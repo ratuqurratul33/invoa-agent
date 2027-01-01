@@ -600,7 +600,7 @@ fn spelled(tokens: &[Token]) -> Option<(i64, usize)> {
 }
 
 /// Number in thousandths, and whether it can be multiplied by "rb" or "jt".
-fn decimal(text: &str) -> Option<(i64, bool)> {
+pub(crate) fn decimal(text: &str) -> Option<(i64, bool)> {
     let whole = |s: &str| s.parse::<i64>().ok().filter(|n| *n <= MAX_RP);
     if let Some((left, right)) = text.split_once(',') {
         if left.contains('.') || right.len() > 3 || right.contains(['.', ',']) {
