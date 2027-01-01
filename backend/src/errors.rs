@@ -15,27 +15,12 @@ pub fn failure(id: uuid::Uuid, status: StatusCode, code: &str, message: &str) ->
 }
 
 pub fn security(id: uuid::Uuid, error: ApiError) -> Failure {
-    // Kia: expose a typed expiration reason before mapping AUTH_EXPIRED.
-    match error.code {
-        ErrorCode::Unauthenticated => failure(
-            id,
-            StatusCode::UNAUTHORIZED,
-            "AUTH_INVALID",
-            "Sesi tidak valid. Silakan masuk kembali.",
-        ),
-        ErrorCode::ForbiddenProfile => failure(
-            id,
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "Akses profil ditolak.",
-        ),
-        _ => failure(
-            id,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "INTERNAL_ERROR",
-            "Permintaan gagal diproses.",
-        ),
-    }
+    // The security module owns status and contract code, and its messages are safe to show.
+    let message = match error.code {
+        ErrorCode::InternalError => "Permintaan gagal diproses.",
+        _ => &error.message,
+    };
+    failure(id, error.code.status(), error.code.v1_code(), message)
 }
 
 pub fn pending(id: uuid::Uuid) -> Failure {
@@ -77,4 +62,19 @@ fn security_mapping_ignores_message() {
     let denied = security(id, ApiError::forbidden_profile());
     assert_eq!(denied.0, 403);
     assert_eq!(denied.1 .0["errors"][0]["code"], "FORBIDDEN");
+    for (code, status, expected) in [
+        (ErrorCode::AuthExpired, 401, "AUTH_EXPIRED"),
+        (ErrorCode::PlanExpired, 409, "PLAN_EXPIRED"),
+        (ErrorCode::ConflictVersion, 409, "STALE_DATA"),
+        (ErrorCode::InsufficientBalance, 422, "INSUFFICIENT_CASH"),
+    ] {
+        let mapped = security(id, ApiError::new(code, "pesan"));
+        assert_eq!(mapped.0, status);
+        assert_eq!(mapped.1 .0["errors"][0]["code"], expected);
+    }
+    let internal = security(
+        id,
+        ApiError::new(ErrorCode::InternalError, "SELECT rahasia"),
+    );
+    assert_eq!(internal.1 .0["message"], "Permintaan gagal diproses.");
 }

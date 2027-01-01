@@ -5,9 +5,10 @@ Disusun oleh **Rizkia (`luminariadev`)** untuk diintegrasikan oleh **Ratu** ke b
 ## 1. Sesi & Isolasi Profil (`BR-01`)
 - Semua endpoint bisnis dan endpoint agen wajib melewati middleware `auth::authorize` (`rust/src/auth.rs`).
 - Verifikasi JWT **RS256** wajib memeriksa: `iss`, `sub`, `exp`, `nbf`, `azp == APP_ORIGIN`, format `sub` (`user_*`), format `sid` (`sess_*`), serta menolak token dengan `sts == "pending"`.
-- `profile_id` / pemilik data **selalu** diambil dari `Extension<Session>` di server, **tidak pernah** dari payload JSON atau query parameter klien.
-- Setiap query dan mutasi (`Mitra`, `invoice`, `pembayaran`, `pembelian`, `draft`) wajib memanggil `session.ensure_profile(resource_profile_id)` / filter `WHERE profile_id = $1`.
-- Akses tanpa sesi → `401 UNAUTHENTICATED`. Akses lintas profil → `403 FORBIDDEN_PROFILE`.
+- `Extension<Session>` hanya membuktikan identitas Clerk (`sub`). Backend mencari `users.clerk_user_id = sub`, lalu membentuk `auth::ProfileScope` dari ID hasil query. `profile_id` **tidak pernah** diambil dari `sub`, klaim token, payload JSON, atau query parameter klien. Akun tanpa profil ditolak.
+- Setiap query dan mutasi (`Mitra`, `invoice`, `pembayaran`, `pembelian`, `draft`) wajib memanggil `scope.ensure_profile(resource_profile_id)` / filter `WHERE profile_id = $1`.
+- Kode di dokumen ini adalah kode internal modul. Backend mengirim kode kontrak v1 melalui `ErrorCode::v1_code()`.
+- Akses tanpa sesi → `401 UNAUTHENTICATED` (`AUTH_INVALID`). Token sah yang melewati `exp` → `401 AUTH_EXPIRED`. Akses lintas profil → `403 FORBIDDEN_PROFILE` (`FORBIDDEN`).
 
 ## 2. Validasi Input & Pencegahan Penyalahgunaan
 - Tolak karakter kontrol dan karakter Unicode BiDi override (`U+202A..202E`, `U+2066..2069`, zero-width) untuk mencegah manipulasi tampilan nominal.
@@ -25,6 +26,7 @@ Disusun oleh **Rizkia (`luminariadev`)** untuk diintegrasikan oleh **Ratu** ke b
 - AI Agent **tidak memiliki hak tulis langsung**; semua mutasi melewati draft dengan `id`, `version`, `status`, dan `profile_id`.
 - Endpoint `/approve` wajib menerima header `Idempotency-Key` dan `expected_version`.
 - Klik ganda / retry dengan `Idempotency-Key` sama tidak boleh menggandakan kas atau stok.
+- Urutan dalam **satu transaksi**: periksa pemilik → cari hasil replay → kunci draft → `draft::ensure_open` (status, masa berlaku menurut jam database, versi) → kunci dan periksa kas/stok dengan `draft::ensure_balances` → mutasi dan audit → simpan hasil replay → commit. Replay diperiksa sebelum status agar retry yang sah tidak ditolak.
 - Pembelian bahan tidak mengubah harga dasar HPP aktif; pembaruan harga dasar memerlukan draft dan persetujuan terpisah (`requires_separate_hpp_approval: true`).
 
 ## 5. Matriks Uji Keamanan (Checklist 31 Des)
@@ -36,5 +38,7 @@ Disusun oleh **Rizkia (`luminariadev`)** untuk diintegrasikan oleh **Ratu** ke b
 | Profil A membaca/mengubah draft atau invoice Profil B | `403 FORBIDDEN_PROFILE` |
 | Prompt menyuntikkan field `profile_id` pada argumen tool | `400 INVALID_INPUT` |
 | Pengiriman ulang `/approve` dengan `Idempotency-Key` sama | Saldo & stok berubah tepat 1 kali |
-| `/approve` dengan `expected_version` lama / draft `expired` | `409 CONFLICT_VERSION` |
+| Token sah yang sudah melewati `exp` | `401 AUTH_EXPIRED` |
+| `/approve` dengan `expected_version` lama atau kas/stok berubah | `409 CONFLICT_VERSION` (`STALE_DATA`) |
+| `/approve`, `/revise`, `/cancel` pada draft kedaluwarsa | `409 PLAN_EXPIRED` |
 | Penyedia model AI gagal / timeout | `502 MODEL_UNAVAILABLE` + form manual tetap aktif |

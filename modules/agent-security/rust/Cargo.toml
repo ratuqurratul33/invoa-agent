@@ -15,6 +15,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 
+[dev-dependencies]
+rand = "0.10"
+rsa = "0.10"
+tower = { version = "0.5", features = ["util"] }
+
+# Key generation is impractically slow without optimization.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = "thin"
