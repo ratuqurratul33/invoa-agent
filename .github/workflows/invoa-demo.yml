@@ -1,0 +1,88 @@
+name: INVOA demo preview
+
+on:
+  push:
+    branches: [preview/invoa-demo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invoa-demo-preview
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    if: github.repository == 'ratuqurratul33/invoa-agent' && github.ref == 'refs/heads/preview/invoa-demo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22.20.0
+      - name: Build and test synthetic demo
+        env:
+          VERCEL_ENV: preview
+          VITE_APP_ENV: demo
+          VITE_API_BASE_URL: ""
+          VITE_CLERK_PUBLISHABLE_KEY: ""
+        run: |
+          npm --prefix frontend ci --ignore-scripts
+          npm --prefix frontend test
+          npm --prefix frontend run build:vercel
+          npm --prefix frontend run test:preview
+          echo "Demo build: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-static
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: demo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    environment: invoa-preview
+    env:
+      VERCEL_ORG_ID: team_OTkGg7oypuHzPt2gsehvXcER
+      VERCEL_PROJECT_ID: prj_SRlz5DPic2cjoeR2GUA1xqczg0ZC
+      VERCEL_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22.20.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: demo-static
+          path: .vercel/output/static
+      - name: Check preview credentials
+        id: credentials
+        env:
+          HAS_TOKEN: ${{ secrets.INVOA_PREVIEW_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::warning::Build only. Missing INVOA_PREVIEW_TOKEN in invoa-preview."
+            echo "Not deployed. Configure the invoa-preview environment secret." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "ready=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+      - name: Prepare static Vercel output
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          echo '{"version":3,"routes":[{"handle":"filesystem"},{"src":"/(app(/.*)?|login|health)","dest":"/index.html"}]}' > .vercel/output/config.json
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --ignore-scripts vercel@69.12.0
+      - name: Deploy preview only
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.INVOA_PREVIEW_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Missing INVOA_PREVIEW_TOKEN in invoa-preview"
+            exit 1
+          fi
+          url=$("$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prebuilt --environment preview --yes --token "$VERCEL_TOKEN" --meta "sourceSHA=$GITHUB_SHA")
+          echo "Preview for $GITHUB_SHA: $url" >> "$GITHUB_STEP_SUMMARY"
