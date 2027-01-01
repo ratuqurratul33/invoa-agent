@@ -1,3 +1,12 @@
+#[cfg(test)]
+mod http_tests;
+mod input;
+mod sql;
+mod write;
+use axum::{
+    extract::Path,
+    routing::{patch, post},
+};
 mod repository;
 #[cfg(test)]
 mod tests;
@@ -16,9 +25,33 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-// #33: only the server-side Clerk subject lookup may insert this extension.
-#[derive(Clone)]
-pub(crate) struct ResolvedProfile(pub(crate) String);
+use invoa_agent_security::auth::ProfileScope as ResolvedProfile;
+
+fn success(id: Uuid, data: Value) -> Json<Value> {
+    Json(json!({"success":true,"data":data,"message":"Berhasil.","request_id":id.to_string()}))
+}
+
+pub async fn session(
+    Extension(id): Extension<Uuid>,
+    Extension(scope): Extension<ResolvedProfile>,
+) -> Json<Value> {
+    success(
+        id,
+        json!({"user_id":scope.user_id(),"profile_id":scope.profile_id()}),
+    )
+}
+
+pub async fn profile(
+    State(state): State<AppState>,
+    Extension(id): Extension<Uuid>,
+    Extension(scope): Extension<ResolvedProfile>,
+) -> Result<Json<Value>, Failure> {
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let row=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'name',p.name,'currency',p.currency,'owner_name',u.display_name)
+ FROM business_profiles p JOIN users u ON u.id=p.owner_user_id WHERE p.id=$1 AND u.id=$2")
+ .bind(scope.profile_id()).bind(scope.user_id()).fetch_one(pool).await.map_err(|_|errors::pending(id))?;
+    Ok(success(id, row))
+}
 
 #[derive(Clone, Copy)]
 enum Catalog {
@@ -45,6 +78,37 @@ pub fn router() -> Router<AppState> {
         routes = routes.route(path, get(list).layer(Extension(catalog)));
     }
     routes
+        .route("/api/v1/ingredients/{id}/price-history", get(history))
+        .merge(
+            Router::new()
+                .route("/api/v1/profile", patch(write::handle))
+                .route("/api/v1/partners", post(write::handle).patch(write::handle))
+                .route(
+                    "/api/v1/ingredients",
+                    post(write::handle).patch(write::handle),
+                )
+                .route("/api/v1/menus", post(write::handle).patch(write::handle))
+                .route("/api/v1/menus/recipe", patch(write::handle))
+                .route_layer(axum::middleware::from_fn(crate::middleware::require_key)),
+        )
+}
+
+async fn history(
+    State(state): State<AppState>,
+    Extension(id): Extension<Uuid>,
+    Extension(scope): Extension<ResolvedProfile>,
+    Path(ingredient): Path<String>,
+) -> Result<Json<Value>, Failure> {
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let rows=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_agg(jsonb_build_object(
+'id',h.id,'ingredient_id',h.ingredient_id,'price_kind',h.price_kind,'unit_price_rp',h.unit_price_rp,
+'qty_purchased_base',h.qty_purchased_base,'source_channel',h.source_channel,'effective_at',h.effective_at,
+'base_price_version',h.base_price_version) ORDER BY h.effective_at DESC,h.id) FILTER (WHERE h.id IS NOT NULL),'[]'::jsonb)
+FROM ingredients i LEFT JOIN ingredient_price_histories h ON h.profile_id=i.profile_id AND h.ingredient_id=i.id
+WHERE i.profile_id=$1 AND i.id=$2 GROUP BY i.id")
+.bind(scope.profile_id()).bind(ingredient).fetch_optional(pool).await.map_err(|_|errors::pending(id))?
+.ok_or_else(||errors::failure(id,StatusCode::NOT_FOUND,"NOT_FOUND","Bahan tidak ditemukan."))?;
+    Ok(success(id, json!({"items":rows})))
 }
 
 async fn list(

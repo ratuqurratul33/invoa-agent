@@ -25,7 +25,8 @@ async fn reject_untrusted_profile_and_invalid_filters() {
             .body(Body::empty())
             .unwrap();
         if resolved {
-            req.extensions_mut().insert(ResolvedProfile("a".into()));
+            req.extensions_mut()
+                .insert(ResolvedProfile::from_lookup("u", "a").unwrap());
         }
         assert_eq!(app.clone().oneshot(req).await.unwrap().status(), expected);
     }
@@ -61,8 +62,8 @@ async fn postgres_catalogs() -> Result<(), sqlx::Error> {
  INSERT INTO recipe_lines(id,profile_id,recipe_component_id,ingredient_id,qty_base) VALUES ('l','a','r','i',10),('k','a','s','i',2);
  INSERT INTO menu_compositions(id,profile_id,menu_item_id,recipe_component_id,portions_per_menu) VALUES ('x','a','m','r',2),('y','a','m','s',1);
  "#).execute(&mut *tx).await?;
-    let a = ResolvedProfile("a".into());
-    let b = ResolvedProfile("b".into());
+    let a = ResolvedProfile::from_lookup("u", "a").unwrap();
+    let b = ResolvedProfile::from_lookup("u", "b").unwrap();
     for catalog in [Catalog::Cash, Catalog::Ingredients, Catalog::Menus] {
         assert!(repository::list(&mut tx, &b, catalog, None)
             .await?
@@ -91,4 +92,68 @@ async fn postgres_catalogs() -> Result<(), sqlx::Error> {
         json!([{"ingredient_id":"i","qty_base":6.0}])
     );
     tx.rollback().await
+}
+
+#[test]
+fn validate_mutations_before_persisting() {
+    for (path, create, payload) in [
+        ("partners", true, json!({"name":"X","role":"admin"})),
+        (
+            "partners",
+            true,
+            json!({"name":"X","role":"both","email":"test@example.invalid"}),
+        ),
+        (
+            "partners",
+            false,
+            json!({"id":"a","profile_id":"b","active":true}),
+        ),
+        ("ingredients", false, json!({"id":"a","stock_base":5})),
+        (
+            "ingredients",
+            false,
+            json!({"id":"a","minimum_base":0.1234}),
+        ),
+        ("ingredients", false, json!({"id":"a","minimum_base":-1})),
+        ("menus", false, json!({"id":"a","selling_price_rp":1000})),
+        ("menus", false, json!({"active":false})),
+        (
+            "menus/recipe",
+            false,
+            json!({"id":"m","batch_portions":1,"recipe":[{"ingredient_id":"a","qty_base":1},{"ingredient_id":"a","qty_base":2}]}),
+        ),
+        (
+            "menus/recipe",
+            false,
+            json!({"id":"m","batch_portions":0,"recipe":[]}),
+        ),
+        ("profile", false, json!({"name":"   "})),
+    ] {
+        assert!(input::parse(path, create, payload).is_none(), "{path}");
+    }
+}
+
+#[test]
+fn accepts_supported_catalog_fields() {
+    for (path, create, payload) in [
+        ("partners", true, json!({"name":"Toko","role":"both"})),
+        ("partners", false, json!({"id":"a","active":false})),
+        (
+            "ingredients",
+            true,
+            json!({"name":"Kopi","category":"Bahan","base_unit":"g","minimum_base":0,"stock_base":1.001,"base_unit_price_rp":0.0001}),
+        ),
+        (
+            "menus",
+            true,
+            json!({"name":"Kopi","batch_portions":1,"selling_price_rp":10000}),
+        ),
+        (
+            "menus/recipe",
+            false,
+            json!({"id":"m","batch_portions":2,"recipe":[{"ingredient_id":"x","qty_base":1.5}]}),
+        ),
+    ] {
+        assert!(input::parse(path, create, payload).is_some(), "{path}");
+    }
 }

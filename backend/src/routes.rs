@@ -13,14 +13,12 @@ use crate::state::AppState;
 pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
     let protected = Router::new()
         .merge(crate::master_data::router())
-        .route("/api/v1/session", get(pending_identity))
-        .route(
-            "/api/v1/profile",
-            get(pending_identity).merge(
-                axum::routing::patch(pending_identity)
-                    .route_layer(middleware::from_fn(crate::middleware::require_key)),
-            ),
-        )
+        .route("/api/v1/session", get(crate::master_data::session))
+        .route("/api/v1/profile", get(crate::master_data::profile))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::middleware::resolve_profile,
+        ))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::middleware::authenticate,
@@ -42,20 +40,6 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
         .with_state(state)
         .layer(cors)
         .layer(middleware::from_fn(trace_request))
-}
-
-// Pending #33: resolve verified sub through users.clerk_user_id and business_profiles.
-// Never substitute sub, a token claim or a client-provided profile for this lookup.
-async fn pending_identity(
-    axum::extract::State(state): axum::extract::State<AppState>,
-    axum::Extension(_session): axum::Extension<invoa_agent_security::auth::Session>,
-    axum::Extension(id): axum::Extension<uuid::Uuid>,
-) -> crate::errors::Failure {
-    tracing::debug!(
-        pool_configured = state.pool.is_some(),
-        "identity mapping pending"
-    );
-    crate::errors::pending(id)
 }
 
 async fn trace_request(mut req: Request, next: Next) -> Response {

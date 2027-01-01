@@ -25,19 +25,25 @@ SELECT row_to_json(item)::text FROM (
  FROM ingredients WHERE profile_id=$1
 ) item ORDER BY item.name,item.id"#;
 
-// The catalog represents one serving. Component batches remain unchanged in storage.
+// Preserve a simple batch for editing. Normalize multi-component menus to one portion.
 const MENUS: &str = r#"
 SELECT row_to_json(item)::text FROM (
  SELECT m.id,m.name,m.selling_price_rp,m.packaging_cost_rp,m.direct_other_cost_rp,
- m.is_available AS active,1 AS batch_portions,
+ m.is_available AS active,b.batch_portions,
  COALESCE((SELECT json_agg(line ORDER BY line.ingredient_id) FROM (
-   SELECT l.ingredient_id,SUM(l.qty_base*c.portions_per_menu/r.batch_portions) AS qty_base
+   SELECT l.ingredient_id,SUM(l.qty_base*c.portions_per_menu*b.batch_portions/r.batch_portions) AS qty_base
    FROM menu_compositions c
    JOIN recipe_components r ON (r.profile_id,r.id)=(c.profile_id,c.recipe_component_id)
    JOIN recipe_lines l ON (l.profile_id,l.recipe_component_id)=(r.profile_id,r.id)
    WHERE c.profile_id=m.profile_id AND c.menu_item_id=m.id GROUP BY l.ingredient_id
  ) line),'[]'::json) AS recipe
- FROM menu_items m WHERE m.profile_id=$1
+ FROM menu_items m CROSS JOIN LATERAL (
+   SELECT CASE WHEN count(*)=1 AND min(c.portions_per_menu)=1 THEN min(r.batch_portions)
+     ELSE 1 END AS batch_portions
+   FROM menu_compositions c JOIN recipe_components r
+     ON (r.profile_id,r.id)=(c.profile_id,c.recipe_component_id)
+   WHERE c.profile_id=m.profile_id AND c.menu_item_id=m.id
+ ) b WHERE m.profile_id=$1
 ) item ORDER BY item.name,item.id"#;
 
 pub(super) async fn list(
@@ -52,7 +58,7 @@ pub(super) async fn list(
         Catalog::Menus => MENUS,
         Catalog::Cash => CASH,
     };
-    let mut query = sqlx::query_scalar::<_, String>(sql).bind(&profile.0);
+    let mut query = sqlx::query_scalar::<_, String>(sql).bind(profile.profile_id());
     if matches!(catalog, Catalog::Partners) {
         query = query.bind(role);
     }
