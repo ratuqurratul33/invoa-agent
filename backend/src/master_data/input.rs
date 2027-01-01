@@ -4,7 +4,17 @@ use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Profile {
+    pub name: Option<String>,
+    pub address: Option<String>,
+    pub business_phone: Option<String>,
+    pub default_tax_enabled: Option<bool>,
+    pub invoice_prefix: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Partner {
+    pub email: Option<String>,
     pub name: Option<String>,
     pub role: Option<String>,
     pub phone: Option<String>,
@@ -27,6 +37,7 @@ pub(super) struct Ingredient {
 #[serde(deny_unknown_fields)]
 pub(super) struct Menu {
     pub name: Option<String>,
+    pub direct_other_cost_rp: Option<i64>,
     pub packaging_cost_rp: Option<i64>,
     pub selling_price_rp: Option<i64>,
     pub active: Option<bool>,
@@ -41,7 +52,7 @@ pub(super) struct Line {
 }
 
 pub(super) enum Change {
-    Profile(String),
+    Profile(Profile),
     Partner(Partner),
     Ingredient(Ingredient),
     Menu(Menu),
@@ -55,7 +66,7 @@ fn decimal(n: &Number, scale: usize, positive: bool) -> bool {
         && part.bytes().all(|b| b.is_ascii_digit())
         && whole.len() <= 14 - scale
         && part.trim_end_matches('0').len() <= scale
-        && (!positive || n.as_f64().is_some_and(|v| v > 0.0))
+        && (!positive || s.bytes().any(|b| matches!(b, b'1'..=b'9')))
 }
 fn valid_lines(lines: &[Line]) -> bool {
     let mut seen = HashSet::new();
@@ -66,6 +77,23 @@ fn valid_lines(lines: &[Line]) -> bool {
     })
 }
 
+pub(super) fn safe(s: &str) -> bool {
+    !s.chars().any(char::is_control) && !invoa_agent_security::guard::has_unsafe_chars(s)
+}
+pub(super) fn normalize(v: &mut Value) -> bool {
+    match v {
+        Value::String(s) => {
+            if !safe(s) {
+                return false;
+            }
+            *s = s.trim().to_owned();
+            true
+        }
+        Value::Object(o) => o.iter_mut().all(|(k, v)| safe(k) && normalize(v)),
+        Value::Array(a) => a.iter_mut().all(normalize),
+        _ => true,
+    }
+}
 pub(super) fn parse(resource: &str, create: bool, mut body: Value) -> Option<Change> {
     let fields = body.as_object_mut()?;
     if !create && resource != "profile" {
@@ -73,21 +101,37 @@ pub(super) fn parse(resource: &str, create: bool, mut body: Value) -> Option<Cha
     }
     if fields.is_empty()
         || fields.values().any(Value::is_null)
-        || fields
-            .get("name")
-            .is_some_and(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
+        || fields.get("name").is_some_and(|v| {
+            v.as_str()
+                .is_none_or(|s| s.trim().is_empty() || s.chars().count() > 120)
+        })
     {
         return None;
     }
     match resource {
-        "profile" if fields.len() == 1 => {
-            Some(Change::Profile(fields.get("name")?.as_str()?.into()))
+        "profile" => {
+            let x: Profile = serde_json::from_value(body).ok()?;
+            if x.address.as_ref().is_some_and(|v| v.len() > 300)
+                || x.business_phone.as_ref().is_some_and(|v| v.len() > 32)
+                || x.invoice_prefix.as_ref().is_some_and(|v| {
+                    v.is_empty() || v.len() > 16 || v.contains(char::is_whitespace)
+                })
+            {
+                return None;
+            }
+            Some(Change::Profile(x))
         }
         "partners" => {
             let x: Partner = serde_json::from_value(body).ok()?;
             if create {
                 x.name.as_ref()?;
                 x.role.as_ref()?;
+            }
+            if x.email
+                .as_ref()
+                .is_some_and(|v| v.len() > 254 || v.contains(char::is_whitespace))
+            {
+                return None;
             }
             if x.role
                 .as_deref()
@@ -128,7 +172,8 @@ pub(super) fn parse(resource: &str, create: bool, mut body: Value) -> Option<Cha
         }
         "menus" | "menus/recipe" => {
             let x: Menu = serde_json::from_value(body).ok()?;
-            if x.packaging_cost_rp.is_some_and(|p| p < 0)
+            if x.direct_other_cost_rp.is_some_and(|p| p < 0)
+                || x.packaging_cost_rp.is_some_and(|p| p < 0)
                 || x.batch_portions
                     .as_ref()
                     .is_some_and(|n| !decimal(n, 3, true))
@@ -137,8 +182,10 @@ pub(super) fn parse(resource: &str, create: bool, mut body: Value) -> Option<Cha
                 return None;
             }
             if resource == "menus/recipe" {
-                if x.name.is_some()
+                if x.recipe.as_ref().is_none_or(Vec::is_empty)
+                    || x.name.is_some()
                     || x.active.is_some()
+                    || x.direct_other_cost_rp.is_some()
                     || x.packaging_cost_rp.is_some()
                     || x.selling_price_rp.is_some()
                 {

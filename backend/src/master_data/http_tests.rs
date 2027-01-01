@@ -49,33 +49,9 @@ impl Client {
 }
 
 #[tokio::test]
-#[ignore = "Requires disposable PostgreSQL via INVOA_TEST_PG_PORT"]
+#[ignore = "Requires disposable PostgreSQL via TEST_DB"]
 async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
-    let port = std::env::var("INVOA_TEST_PG_PORT")
-        .unwrap()
-        .parse::<u16>()
-        .unwrap();
-    let root = format!("postgres://invoa_test@127.0.0.1:{port}");
-    let admin = sqlx::PgPool::connect(&format!("{root}/postgres")).await?;
-    let name = format!("invoa_http_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}"))
-        .execute(&admin)
-        .await?;
-    let pool = sqlx::PgPool::connect(&format!("{root}/{name}")).await?;
-    let mut files: Vec<_> = std::fs::read_dir(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../modules/data-hpp/migrations"
-    ))
-    .unwrap()
-    .map(|e| e.unwrap().path())
-    .filter(|p| p.extension().is_some_and(|x| x == "sql"))
-    .collect();
-    files.sort();
-    for path in files {
-        sqlx::raw_sql(&std::fs::read_to_string(path).unwrap())
-            .execute(&pool)
-            .await?;
-    }
+    let (admin, name, pool) = tests::database().await?;
     sqlx::raw_sql(
         "INSERT INTO users(id,email,display_name,clerk_user_id) VALUES
  ('u','a@example.invalid','A','user_a'),('v','b@example.invalid','B','user_b');
@@ -127,6 +103,26 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         a.call("GET", "profile", "", Value::Null, 200).await["data"]["name"],
         "Shop"
     );
+    a.call("PATCH","profile","settings",json!({"address":"Bogor","business_phone":"123","default_tax_enabled":true,"invoice_prefix":"AB"}),200).await;
+    let details = a.call("GET", "profile", "", Value::Null, 200).await;
+    assert_eq!(details["data"]["invoice_prefix"], "AB");
+    assert_eq!(details["data"]["default_tax_enabled"], true);
+    a.call(
+        "PATCH",
+        "profile",
+        "settings",
+        json!({"invoice_prefix":"bad prefix"}),
+        400,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "profile",
+        "large",
+        json!({"name":"x".repeat(262144)}),
+        413,
+    )
+    .await;
     let partner = json!({"name":"Toko","role":"both"});
     let (x, y) = tokio::join!(
         a.call("POST", "partners", "k", partner.clone(), 200),
@@ -134,6 +130,16 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     );
     assert_eq!(x["data"], y["data"]);
     assert_ne!(x["request_id"], y["request_id"]);
+    a.call(
+        "POST",
+        "partners",
+        "k",
+        json!({"name":" Toko ","role":"both"}),
+        200,
+    )
+    .await;
+    a.call("POST", "partners", "k", json!({"role":"bad"}), 400)
+        .await;
     let id = &x["data"]["id"];
     assert_eq!(
         a.call("GET", "partners?role=customer", "", Value::Null, 200)
@@ -182,12 +188,43 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         400,
     )
     .await;
+    a.call(
+        "PATCH",
+        "partners",
+        "email",
+        json!({"id":id,"email":"a@example.invalid"}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        a.call("GET", "partners", "", Value::Null, 200).await["data"]["items"][0]["email"],
+        "a@example.invalid"
+    );
+    a.call("GET", "ingredients/%00/price-history", "", Value::Null, 400)
+        .await;
+    sqlx::query("INSERT INTO cash_accounts(id,profile_id,name) VALUES ('cash','a','Kas')")
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO purchases(id,profile_id,supplier_id,cash_account_id,purchase_date,total_rp) VALUES ('p','a',$1,'cash',current_date,100)").bind(id.as_str().unwrap()).execute(&pool).await?;
+    let blocked = a
+        .call(
+            "PATCH",
+            "partners",
+            "role",
+            json!({"id":id,"role":"customer"}),
+            409,
+        )
+        .await;
+    assert_eq!(blocked["errors"][0]["code"], "IN_USE");
     let ing = json!({"name":"Gula","category":"Bahan","base_unit":"g","stock_base":100,"minimum_base":0,"base_unit_price_rp":1.2345});
     let ingredient = a.call("POST", "ingredients", "i", ing.clone(), 200).await["data"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    a.call("POST", "ingredients", "i", ing, 200).await;
+    a.call("POST", "ingredients", "i", ing.clone(), 200).await;
+    let mut dupe = ing;
+    dupe["name"] = json!(" gula ");
+    a.call("POST", "ingredients", "duplicate", dupe, 409).await;
     a.call(
         "PATCH",
         "ingredients",
@@ -220,11 +257,50 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         200,
     )
     .await;
+    a.call(
+        "PATCH",
+        "menus/recipe",
+        "empty",
+        json!({"id":mid,"batch_portions":5,"recipe":[]}),
+        400,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "ingredients",
+        "off",
+        json!({"id":ingredient,"active":false}),
+        200,
+    )
+    .await;
+    let replace = json!({"id":mid,"batch_portions":5,"recipe":recipe});
+    a.call("PATCH", "menus/recipe", "retry", replace.clone(), 400)
+        .await;
+    a.call(
+        "PATCH",
+        "ingredients",
+        "on",
+        json!({"id":ingredient,"active":true}),
+        200,
+    )
+    .await;
+    a.call("PATCH", "menus/recipe", "retry", replace, 200).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM recipe_components")
+            .fetch_one(&pool)
+            .await?,
+        1
+    );
     a.call("PATCH", "menus", "m", json!({"id":mid,"active":false}), 200)
         .await;
     let catalog = a.call("GET", "menus", "", Value::Null, 200).await;
     assert_eq!(catalog["data"]["items"][0]["recipe"], recipe);
-    assert_eq!(catalog["data"]["items"][0]["batch_portions"], 5.0);
+    assert_eq!(
+        catalog["data"]["items"][0]["batch_portions"]
+            .as_f64()
+            .unwrap(),
+        5.0
+    );
     let mut invalid = menu.clone();
     invalid["recipe"] = recipe;
     b.call("POST", "menus", "m", invalid, 404).await;
@@ -253,9 +329,5 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         .execute(&pool)
         .await?;
     a.call("POST", "partners", "k", partner, 403).await;
-    pool.close().await;
-    sqlx::query(&format!("DROP DATABASE {name}"))
-        .execute(&admin)
-        .await?;
-    Ok(())
+    tests::cleanup(admin, name, pool).await
 }

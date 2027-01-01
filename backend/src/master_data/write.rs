@@ -33,7 +33,21 @@ pub(super) async fn handle(
             "Periksa field, ID, satuan dan nilai permintaan.",
         )
     };
-    let Json(body) = body.map_err(|_| invalid())?;
+    let Json(mut body) = body.map_err(|e| {
+        if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            errors::failure(
+                id,
+                e.status(),
+                "VALIDATION_ERROR",
+                "Ukuran permintaan melebihi 256 KiB.",
+            )
+        } else {
+            invalid()
+        }
+    })?;
+    if !input::normalize(&mut body) {
+        return Err(invalid());
+    }
     let resource = path.as_str().strip_prefix("/api/v1/").ok_or_else(invalid)?;
     let create = method == Method::POST;
     let target = if create || resource == "profile" {
@@ -45,27 +59,21 @@ pub(super) async fn handle(
             .ok_or_else(invalid)?
     };
     let op = format!("{method} {resource}");
-    let db = |e: sqlx::Error| match e.as_database_error().and_then(|x| x.code()).as_deref() {
-        Some("P0409") => errors::failure(
+    if resource == "menus/recipe"
+        && body
+            .get("recipe")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty)
+    {
+        return Err(errors::failure(
             id,
-            StatusCode::CONFLICT,
-            "DUPLICATE_REQUEST",
-            "Kunci sudah dipakai untuk permintaan berbeda.",
-        ),
-        Some("23505" | "23503" | "23514" | "22003" | "22P05" | "22P02") => invalid(),
-        _ if matches!(e, sqlx::Error::RowNotFound) => errors::failure(
-            id,
-            StatusCode::NOT_FOUND,
-            "NOT_FOUND",
-            "Data tidak ditemukan.",
-        ),
-        _ => errors::failure(
-            id,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "DATA_UNAVAILABLE",
-            "Transaksi tidak dapat diproses.",
-        ),
-    };
+            StatusCode::BAD_REQUEST,
+            "RECIPE_REQUIRED",
+            "Resep wajib memiliki minimal satu bahan.",
+        ));
+    }
+    let change = input::parse(resource, create, body.clone()).ok_or_else(invalid)?;
+    let db = |e| errors::database(id, e);
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
     let mut tx = pool.begin().await.map_err(db)?;
     let p = scope.profile_id();
@@ -102,7 +110,6 @@ pub(super) async fn handle(
     let data = if let Some(saved) = prior {
         saved
     } else {
-        let change = input::parse(resource, create, body.clone()).ok_or_else(invalid)?;
         let item = if create {
             Uuid::new_v4().to_string()
         } else {
@@ -113,6 +120,40 @@ pub(super) async fn handle(
         } else {
             Some(snapshot(&mut tx, p, resource, &item).await.map_err(db)?)
         };
+        if let Change::Partner(x) = &change {
+            if !create
+                && x.role.is_some()
+                && sqlx::query_scalar::<_, bool>(sql::ROLE_IN_USE)
+                    .bind(p)
+                    .bind(&item)
+                    .bind(&x.role)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?
+            {
+                return Err(errors::failure(
+                    id,
+                    StatusCode::CONFLICT,
+                    "IN_USE",
+                    "Peran mitra masih digunakan dalam transaksi.",
+                ));
+            }
+        }
+        let lines = match &change {
+            Change::Menu(x) => x.recipe.as_deref(),
+            Change::Recipe(lines, _) => Some(lines.as_slice()),
+            _ => None,
+        };
+        if let Some(lines) = lines {
+            let ids: Vec<_> = lines.iter().map(|l| l.ingredient_id.as_str()).collect();
+            let active=sqlx::query_scalar::<_,bool>("SELECT is_active FROM ingredients WHERE profile_id=$1 AND id=ANY($2) ORDER BY id FOR SHARE").bind(p).bind(&ids).fetch_all(&mut *tx).await.map_err(db)?;
+            if active.len() != ids.len() {
+                return Err(db(sqlx::Error::RowNotFound));
+            }
+            if active.contains(&false) {
+                return Err(invalid());
+            }
+        }
         apply(&mut tx, &scope, &item, change, create)
             .await
             .map_err(db)?;
@@ -153,10 +194,14 @@ async fn apply(
 ) -> Result<(), sqlx::Error> {
     let p = scope.profile_id();
     let result = match change {
-        Change::Profile(name) => {
+        Change::Profile(x) => {
             sqlx::query(sql::RENAME_PROFILE)
                 .bind(p)
-                .bind(name)
+                .bind(x.name)
+                .bind(x.address)
+                .bind(x.business_phone)
+                .bind(x.invoice_prefix)
+                .bind(x.default_tax_enabled)
                 .execute(&mut *c)
                 .await?
         }
@@ -175,6 +220,7 @@ async fn apply(
                 .bind(x.address)
                 .bind(x.note)
                 .bind(x.active)
+                .bind(x.email)
                 .execute(&mut *c)
                 .await?
         }
@@ -223,6 +269,7 @@ async fn apply(
                 .bind(x.selling_price_rp)
                 .bind(x.packaging_cost_rp)
                 .bind(x.active)
+                .bind(x.direct_other_cost_rp)
                 .execute(&mut *c)
                 .await?;
             recipe(
@@ -242,6 +289,7 @@ async fn apply(
                 .bind(x.name)
                 .bind(x.packaging_cost_rp)
                 .bind(x.active)
+                .bind(x.direct_other_cost_rp)
                 .execute(&mut *c)
                 .await?
         }
@@ -269,11 +317,21 @@ async fn recipe(
     lines: Vec<Line>,
     batch: Number,
 ) -> Result<(), sqlx::Error> {
+    let old = sqlx::query_scalar::<_, String>(sql::UNLINK_RECIPE)
+        .bind(p)
+        .bind(menu)
+        .fetch_all(&mut *c)
+        .await?;
+    sqlx::query(sql::CLEAN_RECIPE)
+        .bind(p)
+        .bind(old)
+        .execute(&mut *c)
+        .await?;
     let component = Uuid::new_v4().to_string();
     sqlx::query(sql::ADD_COMPONENT)
         .bind(p)
         .bind(&component)
-        .bind(format!("Resep {component}"))
+        .bind(menu)
         .bind(batch.to_string())
         .execute(&mut *c)
         .await?;
@@ -286,11 +344,7 @@ async fn recipe(
             .fetch_one(&mut *c)
             .await?;
     }
-    sqlx::query(sql::UNLINK_RECIPE)
-        .bind(p)
-        .bind(menu)
-        .execute(&mut *c)
-        .await?;
+
     sqlx::query(sql::LINK_RECIPE)
         .bind(p)
         .bind(menu)
@@ -308,9 +362,9 @@ async fn snapshot(
     id: &str,
 ) -> Result<Value, sqlx::Error> {
     let query=match resource {
- "profile"=>"SELECT jsonb_build_object('id',id,'updated_at',updated_at) FROM business_profiles WHERE id=$1 AND id=$2",
- "partners"=>"SELECT jsonb_build_object('role',role,'active',is_active,'updated_at',updated_at) FROM partners WHERE profile_id=$1 AND id=$2",
- "ingredients"=>"SELECT jsonb_build_object('stock_base',stock_base,'minimum_base',minimum_base,'base_unit',base_unit,'base_unit_price_rp',base_unit_price_rp,'active',is_active,'category',category) FROM ingredients WHERE profile_id=$1 AND id=$2",
+ "profile"=>"SELECT jsonb_build_object('id',id,'name',name,'default_tax_enabled',default_tax_enabled,'invoice_prefix',invoice_prefix,'updated_at',updated_at) FROM business_profiles WHERE id=$1 AND id=$2",
+ "partners"=>"SELECT jsonb_build_object('name',name,'role',role,'active',is_active,'updated_at',updated_at) FROM partners WHERE profile_id=$1 AND id=$2",
+ "ingredients"=>"SELECT jsonb_build_object('name',name,'price_version',price_version,'base_price_version',base_price_version,'stock_base',stock_base,'minimum_base',minimum_base,'base_unit',base_unit,'base_unit_price_rp',base_unit_price_rp,'active',is_active,'category',category) FROM ingredients WHERE profile_id=$1 AND id=$2",
  "menus"|"menus/recipe"=>sql::MENU_SNAPSHOT,
  _=>return Err(sqlx::Error::RowNotFound)
  };
