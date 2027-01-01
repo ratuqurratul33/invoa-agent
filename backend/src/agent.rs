@@ -89,6 +89,20 @@ fn success(id: Uuid, data: Value, message: &str) -> Json<Value> {
     }))
 }
 
+// Team credentials stay on the shared backend. Only verified Clerk subjects may use them.
+fn team_access(model: &str, allowed: &str, subject: &str) -> bool {
+    model.trim() != "invoa-team"
+        || (!subject.is_empty() && allowed.split(',').any(|id| id.trim() == subject))
+}
+
+#[test]
+fn team_access_requires_exact_membership() {
+    assert!(team_access("frontier", "", "user_local"));
+    assert!(!team_access("invoa-team", "", "user_1"));
+    assert!(!team_access("invoa-team", "user_12", "user_1"));
+    assert!(team_access("invoa-team", "user_2, user_1", "user_1"));
+}
+
 async fn create(
     State(state): State<AppState>,
     Extension(session): Extension<Session>,
@@ -96,6 +110,19 @@ async fn create(
     headers: HeaderMap,
     body: Body<CreateDraft>,
 ) -> Result<Json<Value>, Failure> {
+    if !team_access(
+        &std::env::var("AGENT_LLM_MODEL").unwrap_or_default(),
+        &std::env::var("AGENT_TEAM_CLERK_IDS").unwrap_or_default(),
+        &session.sub,
+    ) {
+        return Err(errors::security(
+            id,
+            ApiError::new(
+                ErrorCode::ForbiddenProfile,
+                "Akses AI tim belum diaktifkan.",
+            ),
+        ));
+    }
     let body = read(id, body)?;
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
     let request_id = id.to_string();
