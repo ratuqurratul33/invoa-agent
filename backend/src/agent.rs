@@ -90,17 +90,27 @@ fn success(id: Uuid, data: Value, message: &str) -> Json<Value> {
 }
 
 // Team credentials stay on the shared backend. Only verified Clerk subjects may use them.
-fn team_access(model: &str, allowed: &str, subject: &str) -> bool {
+fn team_access(model: &str, mode: &str, allowed: &str, subject: &str) -> bool {
     model.trim() != "invoa-team"
-        || (!subject.is_empty() && allowed.split(',').any(|id| id.trim() == subject))
+        || (subject.starts_with("user_")
+            && subject.len() > 5
+            && match mode.trim() {
+                "clerk" => true,
+                "" | "allowlist" => allowed.split(',').any(|id| id.trim() == subject),
+                _ => false,
+            })
 }
 
 #[test]
 fn team_access_requires_exact_membership() {
-    assert!(team_access("frontier", "", "user_local"));
-    assert!(!team_access("invoa-team", "", "user_1"));
-    assert!(!team_access("invoa-team", "user_12", "user_1"));
-    assert!(team_access("invoa-team", "user_2, user_1", "user_1"));
+    assert!(team_access("invoa-team", "clerk", "", "user_registered"));
+    assert!(!team_access("invoa-team", "clerk", "", ""));
+    assert!(!team_access("invoa-team", "clerk", "", "guest"));
+    assert!(!team_access("invoa-team", "unknown", "user_1", "user_1"));
+    assert!(team_access("frontier", "", "", "user_local"));
+    assert!(!team_access("invoa-team", "", "", "user_1"));
+    assert!(!team_access("invoa-team", "", "user_12", "user_1"));
+    assert!(team_access("invoa-team", "", "user_2, user_1", "user_1"));
 }
 
 async fn create(
@@ -112,6 +122,7 @@ async fn create(
 ) -> Result<Json<Value>, Failure> {
     if !team_access(
         &std::env::var("AGENT_LLM_MODEL").unwrap_or_default(),
+        &std::env::var("AGENT_TEAM_ACCESS").unwrap_or_default(),
         &std::env::var("AGENT_TEAM_CLERK_IDS").unwrap_or_default(),
         &session.sub,
     ) {

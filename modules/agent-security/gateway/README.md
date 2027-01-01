@@ -46,7 +46,10 @@ PROVIDER=openai dan gunakan OPENAI_API_KEY sebagai pengganti dua secret router.
    AGENT_LLM_MODEL=invoa-team, AGENT_LLM_BASE_URL=https://HOST-WORKER/v1,
    AGENT_LLM_API_KEY sama dengan GATEWAY_KEY dan AGENT_TEAM_CLERK_IDS
    berisi sub Clerk penguji dipisah koma. Restart backend setelah perubahan.
-   Daftar kosong menolak semua permintaan chat tim. Gunakan Clerk asli,
+   Mode AGENT_TEAM_ACCESS=allowlist (default) menolak akses jika daftar kosong.
+   Untuk produksi dengan Clerk asli, AGENT_TEAM_ACCESS=clerk mengizinkan semua
+   sesi Clerk terverifikasi yang memiliki profil usaha aktif. Pemeriksaan
+   profil tetap di backend. Jangan gunakan mode ini dengan autentikasi demo. Gunakan Clerk asli,
    bukan launcher demo. Approval tetap mengikuti otorisasi profil di Rust.
 4. Aktifkan ENABLED=true dan deploy setelah uji staging. Untuk menghentikan
    akses provider, set false lalu deploy kembali. Fallback lokal Rust masih
