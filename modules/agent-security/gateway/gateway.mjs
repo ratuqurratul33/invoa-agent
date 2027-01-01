@@ -16,7 +16,20 @@ export class Budget extends DurableObject {
   }
 }
 
-const endpoint = "https://api.openai.com/v1/chat/completions";
+// Only deployment settings select the provider. Never follow a client URL or redirect.
+function provider(env) {
+  if (env.PROVIDER === "9router" && env.NINE_ROUTER_BASE && env.NINE_ROUTER_KEY) {
+    const base = URL.canParse(env.NINE_ROUTER_BASE) && new URL(env.NINE_ROUTER_BASE);
+    if (!base || base.protocol !== "https:" || base.origin !== env.NINE_ROUTER_BASE) return null;
+    return { endpoint: base.origin + "/v1/chat/completions", key: env.NINE_ROUTER_KEY,
+      options: {model:"frontier", max_tokens:512} };
+  }
+  if (env.PROVIDER === "openai" && env.OPENAI_API_KEY && env.OPENAI_MODEL) {
+    return { endpoint:"https://api.openai.com/v1/chat/completions", key:env.OPENAI_API_KEY,
+      options:{model:env.OPENAI_MODEL, store:false, max_completion_tokens:512} };
+  }
+  return null;
+}
 const reply = (status, data = {error: "gateway_unavailable"}) =>
   Response.json(data, { status, headers: {"Cache-Control":"no-store"} });
 
@@ -58,7 +71,8 @@ async function handle(req, env) {
   if (req.method !== "POST") return reply(405);
   if (!authenticated(req,env.GATEWAY_KEY)) return reply(401);
   const limits = [Number(env.RPM), Number(env.DAILY)];
-  if (env.ENABLED !== "true" || !env.OPENAI_API_KEY || !env.OPENAI_MODEL ||
+  const target = provider(env);
+  if (env.ENABLED !== "true" || !target ||
       !limits.every(n => Number.isSafeInteger(n) && n > 0)) return reply(503);
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return reply(415);
   if (!req.body || Number(req.headers.get("content-length")) > 32768) return reply(413);
@@ -75,12 +89,12 @@ async function handle(req, env) {
   } catch { return reply(400); }
   if (!valid(body)) return reply(400);
   if (!await env.LIMITS.getByName("team").reserve(...limits)) return reply(429);
-  const response = await fetch(endpoint, {
+  const response = await fetch(target.endpoint, {
     method:"POST", redirect:"manual", signal:AbortSignal.timeout(16000),
-    headers:{"Authorization":"Bearer " + env.OPENAI_API_KEY,"Content-Type":"application/json"},
+    headers:{"Authorization":"Bearer " + target.key,"Content-Type":"application/json"},
     body:JSON.stringify({
-      model:env.OPENAI_MODEL, messages:body.messages, tools:body.tools, store:false,
-      stream:false, tool_choice:"auto", parallel_tool_calls:false, max_completion_tokens:512
+      ...target.options, messages:body.messages, tools:body.tools,
+      stream:false, tool_choice:"auto", parallel_tool_calls:false
     })
   });
   if (!response.ok) return reply(response.status === 429 ? 429 : 502);

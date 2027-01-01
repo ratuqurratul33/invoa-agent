@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {parseEnv} from "node:util";
 
 const key = "synthetic".repeat(5);
-const settings = { ENABLED:"true", GATEWAY_KEY:key, OPENAI_API_KEY:"test-provider",
+const settings = { PROVIDER:"openai", ENABLED:"true", GATEWAY_KEY:key, OPENAI_API_KEY:"test-provider",
   OPENAI_MODEL:"gpt-5.4-mini", RPM:"10", DAILY:"100" };
 const payload = {
   model:"invoa-team", stream:false, tool_choice:"auto", parallel_tool_calls:false,
@@ -66,4 +66,42 @@ test("official OpenAI tool call",{skip:process.env.LIVE_OPENAI!=="1"},async t=>{
   const r=await setup(t,{OPENAI_API_KEY})();
   assert.equal(r.status,200);
   assert.equal((await r.json()).choices[0].message.tool_calls[0].function.name,"simulate_hpp_food_cost");
+});
+
+const router = { PROVIDER:"9router", NINE_ROUTER_BASE:"https://router.test", NINE_ROUTER_KEY:"router-test" };
+test("9Router pins Frontier and ignores caller routing",async t=>{
+  let dest;
+  const post=setup(t,router,async req=>{
+    const body=await req.json();
+    dest=[req.url,req.headers.get("authorization"),body.model,body.provider];
+    return ok();
+  });
+  assert.equal((await post({...payload,provider:"openai",url:"https://example.test"})).status,200);
+  assert.deepEqual(dest,["https://router.test/v1/chat/completions","Bearer router-test","frontier",undefined]);
+});
+test("invalid router configuration never falls back to paid API",async t=>{
+  const post=setup(t,{...router,NINE_ROUTER_BASE:"http://router.test"},ok);
+  assert.equal((await post()).status,503);
+});
+test("local Frontier via Worker",{skip:process.env.LIVE_FRONTIER!=="1"},async t=>{
+  const local=parseEnv(readFileSync("../../../backend/.env","utf8"));
+  const base=new URL(local.AGENT_LLM_BASE_URL);
+  assert.equal(base.hostname,"127.0.0.1");
+  assert.equal(local.AGENT_LLM_MODEL,"frontier");
+  const post=setup(t,router,async req=>{
+    const res=await fetch(local.AGENT_LLM_BASE_URL.replace(/[/]$/,"")+"/chat/completions",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+local.AGENT_LLM_API_KEY},
+      body:await req.text()
+    });
+    return new Response(await res.text(),{status:res.status});
+  });
+  for(const [prompt,name] of [["Simulasi HPP menu jika harga jual [NOMINAL_1]","simulate_hpp_food_cost"],
+    ["Catat biaya listrik [NOMINAL_1] dari [KAS_1]","prepare_expense_draft"]]){
+    const start=Date.now();
+    const r=await post({...payload,messages:[payload.messages[0],{role:"user",content:prompt}]});
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).choices[0].message.tool_calls[0].function.name,name);
+    console.log(name,Date.now()-start,"ms");
+  }
 });

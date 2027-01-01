@@ -4,6 +4,7 @@ compatibility_date = "2026-06-01"
 preview_urls = false
 
 [vars]
+PROVIDER = "9router"
 ENABLED = "false"
 OPENAI_MODEL = "gpt-5.4-mini"
 RPM = "10"

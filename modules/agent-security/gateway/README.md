@@ -7,10 +7,23 @@ ke VITE_*, Git, log, atau konfigurasi frontend. Asal repo tidak membuktikan
 identitas pemanggil. Pihak yang menguasai backend atau deployment Worker
 juga bisa mengakses layanan, sehingga batasi akses pengelola.
 
+## Provider
+
+Default PROVIDER=9router dengan combo frontier, ENABLED=false. Tidak ada fallback
+otomatis ke OpenAI. Untuk penggunaan bersama, gunakan hanya akun dan lisensi yang
+mengizinkan akses tim. Jangan membagikan sesi ChatGPT pribadi.
+Simpan NINE_ROUTER_BASE (origin HTTPS tanpa garis miring akhir atau /v1) dan
+NINE_ROUTER_KEY sebagai secrets Worker, serta GATEWAY_KEY terpisah.
+Worker publik tidak bisa menjangkau loopback laptop. Untuk API resmi pilih
+PROVIDER=openai dan gunakan OPENAI_API_KEY sebagai pengganti dua secret router.
+
 ## Lokal
 
 - Biarkan backend pribadi memakai 9Router loopback dan model frontier.
-  Worker tidak terhubung ke 9Router. Jangan publikasikan server demo lokal.
+  Jangan publikasikan server demo lokal. Untuk tes pribadi jalankan
+  $env:LIVE_FRONTIER="1" lalu npm test di PowerShell. Adapter Miniflare
+  meneruskan dua pesan sintetis ke backend/.env pada 127.0.0.1 saja.
+  Kunci lokal tidak dimasukkan ke binding Worker.
 - Gunakan Node 24 dan jalankan npm ci, npm test, lalu
   npx wrangler deploy --dry-run di folder ini. Uji standar memakai Miniflare
   dan provider tiruan, tanpa biaya API.
@@ -19,16 +32,16 @@ juga bisa mengakses layanan, sehingga batasi akses pengelola.
   Satu permintaan sintetis dapat dikenai biaya. Hapus variabel setelah selesai.
 - Untuk pengujian langsung via npm run dev, isi juga GATEWAY_KEY acak
   (minimal 32 karakter) di .dev.vars dan aktifkan sementara dengan
-  npm run dev -- --var ENABLED:true. Gunakan backend uji terpisah dengan
+  npm run dev -- --var ENABLED:true --var PROVIDER:openai. Gunakan backend uji terpisah dengan
   base URL http://127.0.0.1:8787/v1. Jangan ganti backend pribadi.
 
 ## Konfigurasi tim saat siap dipublikasikan
 
-1. Siapkan project API OpenAI dengan anggaran dan notifikasi. Gunakan kunci
+1. Untuk opsi openai, siapkan project API OpenAI dengan anggaran dan notifikasi. Gunakan kunci
    khusus project. Periksa ketersediaan gpt-5.4-mini di akun tersebut.
 2. Deploy Worker lewat akun tim dengan ENABLED tetap false untuk membuat
    Durable Object. Masukkan rahasia melalui prompt wrangler secret put
-   OPENAI_API_KEY dan wrangler secret put GATEWAY_KEY.
+   untuk setiap secret sesuai pilihan provider di atas.
 3. Atur environment backend tim sesuai backend/.env.example. Gunakan
    AGENT_LLM_MODEL=invoa-team, AGENT_LLM_BASE_URL=https://HOST-WORKER/v1,
    AGENT_LLM_API_KEY sama dengan GATEWAY_KEY dan AGENT_TEAM_CLERK_IDS
@@ -37,11 +50,11 @@ juga bisa mengakses layanan, sehingga batasi akses pengelola.
    bukan launcher demo. Approval tetap mengikuti otorisasi profil di Rust.
 4. Aktifkan ENABLED=true dan deploy setelah uji staging. Untuk menghentikan
    akses provider, set false lalu deploy kembali. Fallback lokal Rust masih
-   dapat bekerja. Rotasi kedua kunci bila dicurigai bocor.
+   dapat bekerja. Rotasi semua kunci bila dicurigai bocor.
 
 Batas global per Worker adalah 10 permintaan per menit dan 100 per hari UTC
 secara bawaan, termasuk kegagalan upstream. Maksimum 32 KiB per input dan
 512 token keluaran per panggilan. Batas jumlah panggilan bukan jaminan biaya.
-Worker hanya meneruskan pesan dan pasangan tool yang dikenali ke endpoint
-OpenAI tetap dengan store=false. Rust menyamarkan data sebelum pengiriman,
+Worker hanya meneruskan pesan dan pasangan tool yang dikenali ke provider
+yang dipilih server (store=false khusus OpenAI). Rust menyamarkan data sebelum pengiriman,
 memeriksa tool dan meminta konfirmasi. Hindari data pribadi di teks bebas.
