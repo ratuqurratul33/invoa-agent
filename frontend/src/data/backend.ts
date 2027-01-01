@@ -75,6 +75,15 @@ export function connect(config: ApiConfig) {
   return {
     http,
     write,
+    async approveBasePrice(menuId: string | undefined, ingredientId: string, version?: number) {
+      if (!menuId || !ingredientId.trim() || !version || !Number.isSafeInteger(version) || version < 1)
+        throw new ApiFailure("CONFLICT_VERSION");
+      return write("menus/" + segment(menuId) + "/hpp-approval", {
+        approval_type: "base_price",
+        ingredient_id: ingredientId,
+        expected_version: version,
+      });
+    },
     pay: (id: string, account: string, method: string) =>
       write(
         "invoices/" + segment(id) + "/payment",

@@ -214,11 +214,10 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         toggleCampaignActive: (id) => toggle("campaigns", id, s.campaigns),
         updateProfileTax: (enabled, pct) =>
           void change("settings/tax", { tax_enabled: enabled, tax_pct: pct }, "patch"),
-        approveNewBasePrice: (id, price, menu) =>
-          change("menus/" + segment(menu ?? "") + "/hpp-approval", {
-            ingredient_id: id,
-            base_unit_price_rp: price,
-          }),
+        approveNewBasePrice: async (id, _price, menu) => {
+          const version = s.ingredients.find((item) => item.id === id)?.priceVersion;
+          return (await save(() => api.approveBasePrice(menu, id, version))).ok;
+        },
         importHistoricalInvoices: () => {
           throw Error("Use server CSV confirmation");
         },

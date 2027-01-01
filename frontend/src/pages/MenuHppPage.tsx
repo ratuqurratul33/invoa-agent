@@ -8,7 +8,7 @@ import { CsvImportModal } from "../components/CsvImportModal";
 export function MenuHppPage() {
   const { uiMode, setUiMode, menus, ingredients, campaigns, approveNewBasePrice, addMenu } = useApp();
   const [selectedMenuId, setSelectedMenuId] = useState(menus[0]?.id ?? "");
-  const [targetFoodCostPct, setTargetFoodCostPct] = useState(35);
+  const [targetFoodCostPct, setTargetFoodCostPct] = useState(40);
   const [simPriceOverride, setSimPriceOverride] = useState<string>("");
   const [csvOpen, setCsvOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -242,7 +242,7 @@ export function MenuHppPage() {
                     key={i.id}
                     type="button"
                     className="invoa-btn invoa-btn-primary min-h-[40px] px-3 text-xs"
-                    onClick={() => approveNewBasePrice(i.id, i.latestPurchasePriceRp)}
+                    onClick={() => approveNewBasePrice(i.id, i.latestPurchasePriceRp, menu.id)}
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Setujui Dasar Baru ({i.name})
