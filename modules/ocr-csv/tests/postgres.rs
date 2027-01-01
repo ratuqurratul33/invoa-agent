@@ -23,9 +23,14 @@ fn database() -> Client {
         "CREATE SCHEMA {schema}; SET search_path TO {schema}"
     ))
     .unwrap();
+    // 0006 targets public.invoices explicitly. Its stock helper is tested in a
+    // dedicated database by stock.integration.mjs, outside these isolated schemas.
     for file in [
         "migrations/0001_initial_schema.sql",
         "migrations/0002_confirmation_replay.sql",
+        "migrations/0003_clerk_identity.sql",
+        "migrations/0004_api_idempotency.sql",
+        "migrations/0005_ingredient_version.sql",
         "seed/0001_mochi_hipud_seed.sql",
     ] {
         let dir = std::env::var("DATA_HPP").unwrap_or_else(|_| "../data-hpp".into());
@@ -53,6 +58,15 @@ fn purchase_survives_store_recreation_and_does_not_change_hpp() {
         &SyntheticSvgReceiptExtractor,
     )
     .unwrap();
+    let pending = store.context().unwrap();
+    assert_eq!(pending.find_cash_account(CASH).unwrap().balance_rp, 1000000);
+    assert_eq!(
+        pending
+            .find_ingredient("ing_gula")
+            .unwrap()
+            .stock_base_scaled,
+        5000 * QTY_SCALE
+    );
     assert!(!store.confirm_purchase(&draft, 1, "pay").unwrap().replayed);
     let mut store = PostgresImportStore::new(&mut db, PROFILE, OWNER, CASH);
     assert!(store.confirm_purchase(&draft, 1, "pay").unwrap().replayed);
@@ -77,15 +91,33 @@ fn five_datasets_and_replay() {
         (CsvDataset::Expense, include_str!("fixtures/expenses.csv")),
     ] {
         let name = dataset.as_str();
+        let before = store.context().unwrap();
         let preview = preview_csv_import(
             name,
             "data.csv",
             text,
             dataset,
-            &store.context().unwrap(),
+            &before,
             CsvPreviewOptions::default(),
         )
         .unwrap();
+        let pending = store.context().unwrap();
+        assert_eq!(
+            pending.existing_customer_names,
+            before.existing_customer_names
+        );
+        assert_eq!(
+            pending.existing_material_names,
+            before.existing_material_names
+        );
+        assert_eq!(pending.existing_recipe_keys, before.existing_recipe_keys);
+        assert_eq!(pending.existing_invoice_keys, before.existing_invoice_keys);
+        assert_eq!(pending.existing_expense_keys, before.existing_expense_keys);
+        assert_eq!(
+            pending.existing_batch_fingerprints,
+            before.existing_batch_fingerprints
+        );
+        assert_eq!(pending.find_cash_account(CASH).unwrap().balance_rp, 1000000);
         let result = store.confirm_csv(&preview, 1, name).unwrap();
         assert_eq!(
             (
@@ -403,7 +435,21 @@ fn historical_invoice_groups_lines_without_payment() {
         Default::default(),
     )
     .unwrap();
-    store.confirm_csv(&preview, 1, "paid").unwrap();
+    assert!(!store.confirm_csv(&preview, 1, "paid").unwrap().replayed);
+    let mut retry = PostgresImportStore::new(&mut db, PROFILE, OWNER, CASH);
+    assert!(retry.confirm_csv(&preview, 1, "paid").unwrap().replayed);
+    let balance = retry.context().unwrap();
+    assert_eq!(balance.find_cash_account(CASH).unwrap().balance_rp, 1000000);
+    assert_eq!(
+        db.query_one(
+            "SELECT count(*) FROM cash_movements WHERE profile_id=$1",
+            &[&PROFILE],
+        )
+        .unwrap()
+        .get::<_, i64>(0),
+        1,
+        "only the opening balance may be present"
+    );
     let row=db.query_one("SELECT i.total_rp,count(l.id),count(p.id) FROM invoices i JOIN invoice_lines l ON i.id=l.invoice_id LEFT JOIN payments p ON p.invoice_id=i.id WHERE i.invoice_number='A-1' AND i.is_historical GROUP BY i.id",&[]).unwrap();
     assert_eq!(
         (
