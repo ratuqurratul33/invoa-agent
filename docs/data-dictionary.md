@@ -19,11 +19,14 @@ PK berarti kunci primer. FK berarti kunci asing. Kolom wajib tidak menerima NULL
 |---|---|---|---|---|
 | id | TEXT | Ya | – | PK |
 | email | TEXT | Ya | – | Unik |
-| password_hash | TEXT | Ya | – | – |
+| password_hash | TEXT | Jika clerk_user_id NULL | – | – |
 | display_name | TEXT | Ya | – | – |
 | is_demo | BOOLEAN | Ya | FALSE | – |
 | created_at | TIMESTAMPTZ | Ya | NOW() | – |
 | updated_at | TIMESTAMPTZ | Ya | NOW() | – |
+| clerk_user_id | TEXT | Jika password_hash NULL | – | Unik, peka huruf besar dan kecil |
+
+[Migrasi 0003](../modules/data-hpp/migrations/0003_clerk_identity.sql) mempertahankan ID internal dan relasi pemilik. Server memetakan klaim `sub` yang telah diverifikasi ke `clerk_user_id`. Hindari penautan otomatis berdasarkan email. Akun Clerk dapat dibuat tanpa hash kata sandi.
 
 ## Profil usaha · business_profiles
 
@@ -102,7 +105,8 @@ Kombinasi unik (profile_id, source_type, source_id).
 | minimum_base | NUMERIC(14,3) | Ya | 0 | – |
 | base_unit_price_rp | NUMERIC(14,4) | Ya | – | – |
 | latest_purchase_price_rp | NUMERIC(14,4) | Ya | – | – |
-| base_price_version | INT | Ya | 1 | – |
+| base_price_version | INT | Ya | 1 | Urutan harga dasar yang disetujui |
+| price_version | INT | Ya | 1 | Versi untuk persetujuan bahan lintas menu |
 | base_price_effective_at | TIMESTAMPTZ | Ya | NOW() | – |
 | is_active | BOOLEAN | Ya | TRUE | – |
 | created_at | TIMESTAMPTZ | Ya | NOW() | – |
@@ -251,6 +255,7 @@ Kombinasi unik (campaign_id, menu_item_id).
 | id | TEXT | Ya | – | PK |
 | profile_id | TEXT | Ya | – | FK → business_profiles.id |
 | invoice_number | TEXT | Ya | – | – |
+| delivered_at | TIMESTAMPTZ | Tidak | – | Waktu penyerahan, mengunci pembatalan |
 | customer_id | TEXT | Ya | – | FK (profile_id, customer_id) → partners(profile_id, id) |
 | status | TEXT | Ya | – | – |
 | issue_date | DATE | Ya | – | – |
@@ -437,6 +442,20 @@ Kombinasi unik (batch_id, row_index).
 | updated_at | TIMESTAMPTZ | Ya | NOW() | – |
 
 Kombinasi unik (profile_id, idempotency_key).
+
+## Hasil permintaan · api_idempotency
+
+| Kolom | Tipe SQL | Keterangan |
+|---|---|---|
+| profile_id | TEXT | FK ke business_profiles.id, bagian PK |
+| operation | TEXT | Nama operasi server, bagian PK |
+| idempotency_key | TEXT | Kunci aksi, bagian PK |
+| request_fingerprint | BYTEA | SHA-256 target dan payload JSONB |
+| response_status | INTEGER | Status HTTP sukses |
+| response_body | JSONB | Hasil bisnis untuk percobaan ulang |
+| created_at | TIMESTAMPTZ | Waktu klaim |
+
+[Protokol transaksi dan integrasi](issue-33.md). Hasil wajib tersedia saat commit.
 
 ## Jejak audit · audit_logs
 

@@ -305,14 +305,20 @@ test("invoice filter can reach paid invoices beyond the first API page", async (
       total_pages: 2,
     });
   });
+  const { readInvoiceSnapshot } = await import("./src/data/snapshot.ts");
   const { readInvoices } = await import("./src/data/snapshot.ts");
-  const rows = await readInvoices(api, new AbortController().signal);
+  const lastPage = await readInvoices(client(() => ok({
+    items: [{ ...invoice, id: "101", status: "LUNAS" }],
+    page: 101, limit: 1, total_items: 101, total_pages: 101,
+  })), new AbortController().signal, { page: 101, limit: 1, status: "paid" });
+  assert.equal(lastPage.items[0].status, "paid");
+  const rows = await readInvoiceSnapshot(api, new AbortController().signal);
   assert.deepEqual(
     rows.map((i) => i.status),
     ["unpaid", "paid"],
   );
   await assert.rejects(
-    readInvoices(
+    readInvoiceSnapshot(
       client(() => ok({ items: [], page: 1, total_pages: 2 })),
       new AbortController().signal,
     ),
@@ -336,4 +342,19 @@ test("Vercel builds separate synthetic preview, API preview and production", asy
     { ...live, VITE_API_BASE_URL: "http://localhost:8080" },
     { ...live, VITE_API_BASE_URL: "https://example.test/api/v1" },
   ]) assert.throws(() => checkDeployment(invalid));
+});
+
+test("server invoice query requests one filtered page and accepts zero total pages", async () => {
+  const { readInvoices } = await import("./src/data/snapshot.ts");
+  const signal = new AbortController().signal;
+  const urls = [];
+  const api = client(url => {
+    urls.push(url);
+    return ok({items: [], page: 1, limit: 10, total_items: 0, total_pages: 0});
+  });
+  const result = await readInvoices(api, signal, { page: 1, limit: 10, status: "paid", q: "A & B" });
+  assert.deepEqual(result, {items: [], page: 1, limit: 10, totalItems: 0, totalPages: 0});
+  assert.deepEqual(urls, ["https://example.test/api/v1/invoices?page=1&limit=10&status=paid&q=A+%26+B"]);
+  await assert.rejects(readInvoices(api, signal, { page: 1, limit: 101 }));
+  assert.equal(urls.length, 1);
 });
