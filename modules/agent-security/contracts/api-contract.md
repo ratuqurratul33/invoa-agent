@@ -76,7 +76,8 @@ Backend membungkus respons dengan envelope v1. Isi `data` ditandai oleh `kind`:
   "patch": { "quantity": 8, "amount_rp": 140000 }
 }
 ```
-Mengembalikan draft baru dengan `version: 2` dan status `awaiting_approval`. Tidak mengubah kas/stok.
+`data` berisi draft baru yang lengkap dengan `version: 2` dan status `awaiting_approval`. Tidak mengubah kas/stok.
+`patch` hanya menerima `quantity` (dalam satuan draft), `amount_rp` dan `note` (maksimal 200 karakter).
 
 ## 3. Setujui Draft (`Simpan`)
 `POST /api/agent/drafts/:id/approve`
@@ -88,6 +89,8 @@ Header wajib: `Idempotency-Key: <draft_id>:v<version>`
 }
 ```
 Mengeksekusi transaksi atomik di PostgreSQL (kas, stok, riwayat harga beli, audit log). Retry dengan `Idempotency-Key` yang sama mengembalikan hasil sukses yang sama tanpa mutasi kedua.
+
+`data` berisi `{"draft": { ... "status": "approved" }, "purchase_id": "..."}`. Bila kas atau stok berubah sejak pratinjau, respons 409 `STALE_DATA` dan tidak ada yang tersimpan.
 
 ## 4. Batalkan Draft (`Batal`)
 `POST /api/agent/drafts/:id/cancel`

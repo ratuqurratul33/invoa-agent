@@ -10,9 +10,11 @@ use crate::{
         DraftImpact, DraftPlan, DraftStatus, ToolStep, ToolStepStatus, preview_purchase_impact,
     },
     error::{ApiError, ErrorCode},
-    guard::{RateLimiter, ensure_no_sensitive_cloud_data, validate_prompt},
-    store::{StoreError, valid_key},
+    guard::{RateLimiter, ensure_no_sensitive_cloud_data, has_unsafe_chars, validate_prompt},
+    store::{Decision, Operation, Outcome, Request, Revision, StoreError, begin, valid_key},
+    utterance::{MAX_RP, Unit},
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row, types::Json};
 use std::{
@@ -93,6 +95,19 @@ impl<M: Model> Assistant<M> {
         };
         *saved = next;
         Ok(reply)
+    }
+
+    /// Call after an approval, see [`Conversation::settle`].
+    pub async fn settle(&self, scope: &ProfileScope) {
+        let conversation = self
+            .conversations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key(scope))
+            .map(|(_, shared)| shared.clone());
+        if let Some(conversation) = conversation {
+            conversation.lock().await.settle();
+        }
     }
 
     /// Starts a new conversation for this owner.
@@ -203,49 +218,7 @@ async fn store_draft(
     if let Some(draft) = claim(&mut tx, scope, message).await? {
         return Ok(draft);
     }
-    let row = sqlx::query(
-        "SELECT c.balance_rp, i.stock_base::bigint AS stock,
-                (i.base_unit_price_rp * 10000)::bigint AS price, i.base_unit,
-                to_char((now() AT TIME ZONE 'Asia/Jakarta')::date - $4, 'YYYY-MM-DD') AS day
-         FROM cash_accounts c JOIN ingredients i ON i.profile_id = c.profile_id
-         WHERE c.profile_id = $1 AND c.id = $2 AND i.id = $3 AND c.is_active AND i.is_active",
-    )
-    .bind(scope.profile_id())
-    .bind(&purchase.cash_id)
-    .bind(&purchase.ingredient_id)
-    .bind(purchase.days_ago)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| {
-        ApiError::new(
-            ErrorCode::NotFound,
-            "Bahan atau tempat kas tidak ditemukan.",
-        )
-    })?;
-    let price: i64 = row.try_get("price")?;
-    let impact: DraftImpact = preview_purchase_impact(
-        row.try_get("balance_rp")?,
-        row.try_get("stock")?,
-        purchase.quantity_base,
-        purchase.total_rp,
-        u128::from(price.unsigned_abs()),
-        Some(row.try_get("base_unit")?),
-    )?
-    .impact;
-    if impact.cash_after_rp < 0 {
-        return Err(ApiError::new(
-            ErrorCode::InsufficientBalance,
-            format!(
-                "Saldo {} tidak mencukupi untuk pembelian ini.",
-                purchase.cash
-            ),
-        )
-        .into());
-    }
-
-    let mut payload: Value = purchase.arguments(row.try_get("day")?);
-    ensure_contract(&payload)?;
-    payload["qty_base"] = json!(purchase.quantity_base);
+    let (impact, payload) = prepare(&mut tx, scope, purchase, &[]).await?;
     let summary = purchase.summary();
     let steps: Vec<ToolStep> = [
         (
@@ -316,4 +289,170 @@ async fn store_draft(
         .await?;
     tx.commit().await?;
     Ok(draft)
+}
+
+/// Computes the impact from current balances. `kept` holds payload fields that stay as stored.
+async fn prepare(
+    db: &mut PgConnection,
+    scope: &ProfileScope,
+    purchase: &Purchase,
+    kept: &[(&str, &Value)],
+) -> Result<(DraftImpact, Value), StoreError> {
+    let row = sqlx::query(
+        "SELECT c.balance_rp, i.stock_base::bigint AS stock,
+                (i.base_unit_price_rp * 10000)::bigint AS price, i.base_unit,
+                to_char((now() AT TIME ZONE 'Asia/Jakarta')::date - $4, 'YYYY-MM-DD') AS day
+         FROM cash_accounts c JOIN ingredients i ON i.profile_id = c.profile_id
+         WHERE c.profile_id = $1 AND c.id = $2 AND i.id = $3 AND c.is_active AND i.is_active",
+    )
+    .bind(scope.profile_id())
+    .bind(&purchase.cash_id)
+    .bind(&purchase.ingredient_id)
+    .bind(purchase.days_ago)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::NotFound,
+            "Bahan atau tempat kas tidak ditemukan.",
+        )
+    })?;
+    let price: i64 = row.try_get("price")?;
+    let preview = preview_purchase_impact(
+        row.try_get("balance_rp")?,
+        row.try_get("stock")?,
+        purchase.quantity_base,
+        purchase.total_rp,
+        u128::from(price.unsigned_abs()),
+        Some(row.try_get("base_unit")?),
+    )?;
+    // Limits of NUMERIC(14,3) stock and NUMERIC(14,4) prices.
+    if !(1..100_000_000_000_000).contains(&preview.simulated_unit_price_scaled)
+        || preview.impact.stock_after_base >= Some(100_000_000_000)
+    {
+        return Err(invalid("Jumlah atau harga berada di luar batas pencatatan.").into());
+    }
+    let impact = preview.impact;
+    if impact.cash_after_rp < 0 {
+        return Err(ApiError::new(
+            ErrorCode::InsufficientBalance,
+            format!(
+                "Saldo {} tidak mencukupi untuk pembelian ini.",
+                purchase.cash
+            ),
+        )
+        .into());
+    }
+
+    let mut payload: Value = purchase.arguments(row.try_get("day")?);
+    for (field, value) in kept {
+        payload[*field] = (*value).clone();
+    }
+    ensure_contract(&payload)?;
+    payload["qty_base"] = json!(purchase.quantity_base);
+    Ok((impact, payload))
+}
+
+fn invalid(message: &str) -> ApiError {
+    ApiError::new(ErrorCode::InvalidInput, message)
+}
+
+/// Fields the user can change in the preview. Any other field is rejected.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Patch {
+    /// In the unit of the draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_rp: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// Replaces the preview with new amounts and current balances. Cash and stock do not change.
+/// `Outcome::data.result` holds the new [`DraftPlan`].
+pub async fn revise(
+    pool: &PgPool,
+    scope: &ProfileScope,
+    request: Request<'_>,
+    patch: &Patch,
+) -> Result<Outcome, StoreError> {
+    if let Some(note) = &patch.note
+        && (note.chars().count() > 200 || has_unsafe_chars(note))
+    {
+        return Err(invalid("Catatan maksimal 200 karakter.").into());
+    }
+    let mut open = match begin(pool, scope, Operation::Revise(&json!(patch)), request).await? {
+        Decision::Replay(outcome) => return Ok(outcome),
+        Decision::Open(open) => open,
+    };
+    let stored = open.payload.clone();
+    let text = |field: &str| stored[field].as_str().unwrap_or_default();
+    let unit = Unit::parse(text("unit"))
+        .filter(|_| open.action == ACTION)
+        .ok_or_else(|| invalid("Draft ini tidak dapat diubah."))?;
+    let milli = patch
+        .quantity
+        .or(stored["quantity"].as_f64())
+        .unwrap_or(0.0)
+        * 1_000.0;
+    let quantity = (milli.round() as i64, (milli - milli.round()).abs() < 1e-4);
+    let quantity_base = Some(quantity.0)
+        .filter(|n| quantity.1 && *n > 0)
+        .and_then(|n| unit.to_base(n))
+        .ok_or_else(|| invalid("Jumlah harus lebih dari nol dan sesuai satuan terkecil bahan."))?;
+    let total_rp = patch
+        .amount_rp
+        .or(stored["total_price_rp"].as_i64())
+        .filter(|n| (1..=MAX_RP).contains(n))
+        .ok_or_else(|| invalid("Nominal tidak valid."))?;
+    let (ingredient, cash): (String, String) = sqlx::query_as(
+        "SELECT i.name, c.name FROM ingredients i JOIN cash_accounts c USING (profile_id)
+         WHERE profile_id = $1 AND i.id = $2 AND c.id = $3",
+    )
+    .bind(scope.profile_id())
+    .bind(text("ingredient_id"))
+    .bind(text("cash_account"))
+    .fetch_one(open.connection())
+    .await?;
+    let purchase = Purchase {
+        ingredient_id: text("ingredient_id").into(),
+        ingredient,
+        quantity_milli: quantity.0,
+        unit,
+        quantity_base,
+        total_rp,
+        cash_id: text("cash_account").into(),
+        cash,
+        supplier_id: stored["supplier_id"].as_str().map(Into::into),
+        days_ago: 0,
+    };
+    let note = match patch.note.as_deref().map(str::trim) {
+        Some(note) => json!(note),
+        None => stored["note"].clone(),
+    };
+    let mut kept = vec![("transaction_date", &stored["transaction_date"])];
+    if note.as_str().is_some_and(|n| !n.is_empty()) {
+        kept.push(("note", &note));
+    }
+    let (impact, payload) = prepare(open.connection(), scope, &purchase, &kept).await?;
+    let mut plan = open.plan(
+        DraftStatus::AwaitingApproval,
+        format!("Pembelian {}", purchase.ingredient),
+    );
+    plan.version += 1;
+    plan.summary = purchase.summary();
+    plan.quantity = payload["quantity"].as_f64();
+    plan.amount_rp = total_rp;
+    plan.impact = impact;
+    plan.payload = payload;
+    open.revise(Revision {
+        summary: &plan.summary,
+        payload: &plan.payload,
+        impact: &plan.impact,
+        lifetime_minutes: DRAFT_MINUTES,
+        result: json!(plan),
+    })
+    .await
 }

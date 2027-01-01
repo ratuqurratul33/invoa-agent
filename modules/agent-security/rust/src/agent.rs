@@ -365,6 +365,17 @@ impl Conversation {
             .collect()
     }
 
+    /// Call after a draft is approved. Its amounts can no longer be reused, so a late
+    /// "eh, jadi 8 kg" asks for the total again instead of preparing a second purchase.
+    pub fn settle(&mut self) {
+        let amounts = self
+            .slots
+            .iter()
+            .filter(|s| matches!(s.value.label(), "JUMLAH" | "NOMINAL"));
+        self.drafted
+            .extend(amounts.map(|s| (s.reference.clone(), String::new())));
+    }
+
     fn push(&mut self, message: Value) {
         self.messages.push((self.turn, message));
     }
@@ -591,8 +602,7 @@ impl Conversation {
                 "Saya menanyakan jumlah dan satuannya.",
             ));
         };
-        let (base_unit, factor) = unit.base();
-        if base_unit != item.base_unit {
+        if unit.base().0 != item.base_unit {
             return Err(ask(
                 format!(
                     "{} dicatat dalam {}, bukan {}. Berapa jumlahnya dalam {}?",
@@ -604,19 +614,15 @@ impl Conversation {
                 "Satuan tidak cocok. Saya menanyakan jumlahnya lagi.",
             ));
         }
-        let quantity_base = milli
-            .checked_mul(factor)
-            .filter(|n| n % 1_000 == 0)
-            .map(|n| n / 1_000)
-            .ok_or_else(|| {
-                ask(
-                    format!(
-                        "Jumlah itu lebih kecil dari satuan terkecil {}. Tulis ulang jumlahnya.",
-                        item.name
-                    ),
-                    "Saya menanyakan jumlahnya lagi.",
-                )
-            })?;
+        let quantity_base = unit.to_base(milli).ok_or_else(|| {
+            ask(
+                format!(
+                    "Jumlah itu lebih kecil dari satuan terkecil {}. Tulis ulang jumlahnya.",
+                    item.name
+                ),
+                "Saya menanyakan jumlahnya lagi.",
+            )
+        })?;
 
         let total_slot = self.find(refs.total.as_ref(), "NOMINAL").filter(free);
         let Some((total_slot, &Meaning::Money(total_rp))) = total_slot.map(|s| (s, &s.value))

@@ -5,6 +5,7 @@ mod errors;
 mod handlers;
 mod middleware;
 mod models;
+mod purchase;
 mod routes;
 mod schemas;
 mod services;

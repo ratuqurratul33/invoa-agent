@@ -1,10 +1,11 @@
-//! `POST /api/agent/drafts`. The agent only prepares drafts. Cash and stock never change here.
+//! `/api/agent/drafts`. The agent only prepares drafts. Cash and stock change in `approve`.
 use crate::{
     errors::{self, Failure},
+    purchase,
     state::AppState,
 };
 use axum::{
-    extract::{rejection::JsonRejection, DefaultBodyLimit, State},
+    extract::{rejection::JsonRejection, DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
     middleware,
     routing::post,
@@ -12,9 +13,11 @@ use axum::{
 };
 use invoa_agent_security::{
     agent::Reply,
-    assistant::Message,
-    auth::Session,
-    store::{resolve_scope, StoreError},
+    assistant::{self, Message, Patch},
+    auth::{ProfileScope, Session},
+    draft::{ensure_balances, DraftStatus},
+    error::{ApiError, ErrorCode},
+    store::{begin, resolve_scope, Decision, Operation, Outcome, Request, StoreError},
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -35,14 +38,55 @@ enum Source {
     Ai,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decide {
+    expected_version: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Revise {
+    expected_version: u32,
+    patch: Patch,
+}
+
 /// The caller wraps these routes in `middleware::authenticate`.
 pub fn routes() -> Router<AppState> {
-    Router::new().route(
-        "/api/agent/drafts",
-        post(create)
-            .route_layer(middleware::from_fn(crate::middleware::require_key))
-            .layer(DefaultBodyLimit::max(8 * 1024)),
-    )
+    Router::new()
+        .route("/api/agent/drafts", post(create))
+        .route("/api/agent/drafts/{id}/revise", post(revise))
+        .route("/api/agent/drafts/{id}/approve", post(approve))
+        .route("/api/agent/drafts/{id}/cancel", post(cancel))
+        .route_layer(middleware::from_fn(crate::middleware::require_key))
+        .layer(DefaultBodyLimit::max(8 * 1024))
+}
+
+type Body<T> = Result<Json<T>, JsonRejection>;
+
+fn read<T>(id: Uuid, body: Body<T>) -> Result<T, Failure> {
+    body.map(|Json(body)| body).map_err(|rejection| {
+        errors::failure(
+            id,
+            rejection.status(),
+            "VALIDATION_ERROR",
+            "Isi permintaan tidak valid.",
+        )
+    })
+}
+
+/// `require_key` already proved that there is exactly one readable key.
+fn key(headers: &HeaderMap) -> &str {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+}
+
+fn success(id: Uuid, data: Value, message: &str) -> Json<Value> {
+    Json(json!({
+        "success": true, "data": data, "message": message, "request_id": id.to_string()
+    }))
 }
 
 async fn create(
@@ -50,25 +94,14 @@ async fn create(
     Extension(session): Extension<Session>,
     Extension(id): Extension<Uuid>,
     headers: HeaderMap,
-    body: Result<Json<CreateDraft>, JsonRejection>,
+    body: Body<CreateDraft>,
 ) -> Result<Json<Value>, Failure> {
-    let Json(body) = body.map_err(|rejection| {
-        errors::failure(
-            id,
-            rejection.status(),
-            "VALIDATION_ERROR",
-            "Isi permintaan tidak valid.",
-        )
-    })?;
+    let body = read(id, body)?;
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
     let request_id = id.to_string();
     let message = Message {
         prompt: &body.prompt,
-        // `require_key` already proved that there is exactly one readable key.
-        idempotency_key: headers
-            .get("idempotency-key")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default(),
+        idempotency_key: key(&headers),
         request_id: &request_id,
     };
     let reply = async {
@@ -82,9 +115,148 @@ async fn create(
         Reply::Clarify { .. } => "Agent membutuhkan penjelasan",
         Reply::Answer { .. } => "Jawaban agent",
     };
-    Ok(Json(json!({
-        "success": true, "data": reply, "message": message, "request_id": request_id
-    })))
+    Ok(success(id, json!(reply), message))
+}
+
+/// New amounts give a new version to review. Returns the whole new draft.
+async fn revise(
+    State(state): State<AppState>,
+    Extension(session): Extension<Session>,
+    Extension(id): Extension<Uuid>,
+    Path(draft): Path<String>,
+    headers: HeaderMap,
+    body: Body<Revise>,
+) -> Result<Json<Value>, Failure> {
+    let body = read(id, body)?;
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let request_id = id.to_string();
+    let outcome = async {
+        let scope = resolve_scope(pool, &session).await?;
+        let request = request(&draft, body.expected_version, &headers, &request_id)?;
+        assistant::revise(pool, &scope, request, &body.patch).await
+    }
+    .await
+    .map_err(|error| failure(id, error))?;
+    let data = outcome.data["result"].clone();
+    Ok(success(id, data, "Pratinjau baru menunggu persetujuan"))
+}
+
+/// Saves the reviewed purchase once. A retry returns the stored result.
+async fn approve(
+    State(state): State<AppState>,
+    Extension(session): Extension<Session>,
+    Extension(id): Extension<Uuid>,
+    Path(draft): Path<String>,
+    headers: HeaderMap,
+    body: Body<Decide>,
+) -> Result<Json<Value>, Failure> {
+    let body = read(id, body)?;
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let request_id = id.to_string();
+    let outcome = async {
+        let scope = resolve_scope(pool, &session).await?;
+        let request = request(&draft, body.expected_version, &headers, &request_id)?;
+        let outcome = save(pool, &scope, request).await?;
+        if !outcome.replayed {
+            state.agent.settle(&scope).await;
+        }
+        Ok(outcome)
+    }
+    .await
+    .map_err(|error| failure(id, error))?;
+    let data = outcome.data["result"].clone();
+    Ok(success(id, data, "Pembelian tersimpan"))
+}
+
+/// Closes the draft. Cash and stock stay the same.
+async fn cancel(
+    State(state): State<AppState>,
+    Extension(session): Extension<Session>,
+    Extension(id): Extension<Uuid>,
+    Path(draft): Path<String>,
+    headers: HeaderMap,
+    body: Body<Decide>,
+) -> Result<Json<Value>, Failure> {
+    let body = read(id, body)?;
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let request_id = id.to_string();
+    let outcome = async {
+        let scope = resolve_scope(pool, &session).await?;
+        let request = request(&draft, body.expected_version, &headers, &request_id)?;
+        match begin(pool, &scope, Operation::Cancel, request).await? {
+            Decision::Replay(outcome) => Ok(outcome),
+            Decision::Open(open) => open.cancel().await,
+        }
+    }
+    .await
+    .map_err(|error| failure(id, error))?;
+    Ok(success(id, outcome.data, "Draft dibatalkan"))
+}
+
+fn request<'a>(
+    draft_id: &'a str,
+    expected_version: u32,
+    headers: &'a HeaderMap,
+    request_id: &'a str,
+) -> Result<Request<'a>, StoreError> {
+    // PostgreSQL rejects NUL, which a URL can carry as %00.
+    if draft_id.len() > 128 || draft_id.contains(char::is_control) {
+        return Err(ApiError::new(ErrorCode::NotFound, "Draft tidak ditemukan.").into());
+    }
+    Ok(Request {
+        draft_id,
+        expected_version,
+        idempotency_key: key(headers),
+        request_id,
+    })
+}
+
+async fn save(
+    pool: &sqlx::PgPool,
+    scope: &ProfileScope,
+    request: Request<'_>,
+) -> Result<Outcome, StoreError> {
+    let mut open = match begin(pool, scope, Operation::Approve, request).await? {
+        Decision::Replay(outcome) => return Ok(outcome),
+        Decision::Open(open) => open,
+    };
+    let invalid = || ApiError::new(ErrorCode::InvalidInput, "Draft ini tidak dapat disimpan.");
+    if open.action != "prepare_purchase_draft" {
+        return Err(invalid().into());
+    }
+    let payload = open.payload.clone();
+    let text = |field: &str| payload[field].as_str().ok_or_else(invalid);
+    let number = |field: &str| payload[field].as_i64().ok_or_else(invalid);
+    let purchase = purchase::Purchase {
+        cash_account_id: text("cash_account")?,
+        ingredient_id: text("ingredient_id")?,
+        supplier_id: payload["supplier_id"].as_str(),
+        date: text("transaction_date")?,
+        qty_base: number("qty_base")?,
+        total_rp: number("total_price_rp")?,
+        source: "ai",
+        notes: payload["note"].as_str(),
+        idempotency_key: request.draft_id,
+    };
+    let impact = open.impact.clone();
+    let db = open.connection();
+    let live = purchase::lock(db, scope, purchase.cash_account_id, purchase.ingredient_id)
+        .await?
+        .filter(|live| Some(&live.base_unit) == impact.stock_unit.as_ref())
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::ConflictVersion,
+                "Bahan atau tempat kas berubah sejak pratinjau dibuat. Tinjau ulang draft.",
+            )
+        })?;
+    ensure_balances(&impact, live.balances)?;
+    let purchase_id = purchase::record(db, scope, &purchase).await?;
+    let plan = open.plan(
+        DraftStatus::Approved,
+        format!("Pembelian {}", live.ingredient),
+    );
+    open.approve(json!({ "draft": plan, "purchase_id": purchase_id }))
+        .await
 }
 
 fn failure(id: Uuid, error: StoreError) -> Failure {
@@ -171,8 +343,18 @@ mod tests {
         key: Option<&str>,
         body: &str,
     ) -> (u16, Value) {
-        let mut request =
-            Request::post("/api/agent/drafts").header("content-type", "application/json");
+        send_to(app, "", token, key, body).await
+    }
+
+    async fn send_to(
+        app: &Router,
+        path: &str,
+        token: Option<&str>,
+        key: Option<&str>,
+        body: &str,
+    ) -> (u16, Value) {
+        let mut request = Request::post(format!("/api/agent/drafts{path}"))
+            .header("content-type", "application/json");
         if let Some(token) = token {
             request = request.header("authorization", format!("Bearer {token}"));
         }
@@ -326,6 +508,223 @@ mod tests {
         assert!(seen
             .iter()
             .all(|s| !s.contains("gula") && !s.contains("175")));
+    }
+
+    /// Cash, sugar stock in grams, purchases, and cash and stock movements from purchases.
+    async fn ledger(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT balance_rp FROM cash_accounts WHERE id = 'cash_kas_utama'),
+                    (SELECT stock_base::bigint FROM ingredients WHERE id = 'ing_gula'),
+                    (SELECT count(*) FROM purchases),
+                    (SELECT count(*) FROM cash_movements WHERE source_type = 'purchase'),
+                    (SELECT count(*) FROM stock_movements WHERE source_type = 'purchase')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    const UNTOUCHED: (i64, i64, i64, i64, i64) = (1_000_000, 5_000, 0, 0, 0);
+    const V1: &str = r#"{"expected_version":1}"#;
+
+    async fn new_draft(app: &Router, token: &str, key: &str) -> String {
+        let (status, reply) = send(app, Some(token), Some(key), BUY).await;
+        assert_eq!(status, 200, "{reply}");
+        reply["data"]["draft"]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// The acceptance numbers of the team: Rp1.000.000 and 5 kg become Rp825.000 and 15 kg once.
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn approval_saves_the_purchase_exactly_once() {
+        let pool = common::database().await;
+        let app = app(Some(pool.clone()), None);
+        let token = token("user_clerkMochi");
+        let id = new_draft(&app, &token, "k1").await;
+        assert_eq!(ledger(&pool).await, UNTOUCHED);
+
+        let (path, key) = (format!("/{id}/approve"), format!("{id}:v1"));
+        let save = || send_to(&app, &path, Some(&token), Some(&key), V1);
+        // Two clicks at the same time and a later retry share one result.
+        let (first, second) = tokio::join!(save(), save());
+        let (third, other_key) = (
+            save().await,
+            send_to(&app, &path, Some(&token), Some("other"), V1).await,
+        );
+        for (status, reply) in [&first, &second, &third] {
+            assert_eq!(*status, 200, "{reply}");
+            assert_eq!(reply["data"], first.1["data"]);
+        }
+        let draft = &first.1["data"]["draft"];
+        assert_eq!(draft["status"], "approved");
+        assert_eq!(draft["id"], id);
+        assert_eq!(draft["title"], "Pembelian Gula Pasir");
+        assert_eq!(draft["impact"]["cash_after_rp"], 825_000);
+        assert_eq!(
+            (other_key.0, code(&other_key.1)),
+            (409, "DUPLICATE_REQUEST")
+        );
+        assert_eq!(ledger(&pool).await, (825_000, 15_000, 1, 1, 1));
+
+        // The latest price changes and the approved HPP base price does not.
+        let saved: (bool, bool, bool, bool) = sqlx::query_as(
+            "SELECT i.base_unit_price_rp = 15, i.latest_purchase_price_rp = 17.5,
+                    l.unit_price_rp = 17.5 AND l.qty_base = 10000 AND p.source_channel = 'ai'
+                        AND p.purchase_date = (now() AT TIME ZONE 'Asia/Jakarta')::date,
+                    EXISTS (SELECT 1 FROM audit_logs WHERE action = 'agent_draft.approve'
+                        AND after_json->'result'->>'purchase_id' = p.id)
+             FROM purchases p JOIN purchase_lines l ON l.purchase_id = p.id
+             JOIN ingredients i ON i.id = l.ingredient_id
+             JOIN ingredient_price_histories h ON h.source_ref_id = p.id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(saved, (true, true, true, true));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn revision_and_cancellation_change_no_balance() {
+        let pool = common::database().await;
+        let app = app(Some(pool.clone()), None);
+        let token = token("user_clerkMochi");
+        let id = new_draft(&app, &token, "k1").await;
+        let revise = format!("/{id}/revise");
+        for patch in [
+            r#"{"quantity":0}"#,
+            r#"{"quantity":-1}"#,
+            r#"{"quantity":0.0001}"#,
+            r#"{"quantity":1e300}"#,
+            r#"{"amount_rp":0}"#,
+            r#"{"amount_rp":10000000001}"#,
+            r#"{"note":"a\u0000b"}"#,
+            r#"{"quantity":9000000,"amount_rp":1}"#,
+        ] {
+            let body = format!(r#"{{"expected_version":1,"patch":{patch}}}"#);
+            let (status, reply) = send_to(&app, &revise, Some(&token), Some("bad"), &body).await;
+            assert_eq!(
+                (status, code(&reply)),
+                (400, "VALIDATION_ERROR"),
+                "{patch}: {reply}"
+            );
+        }
+        let rich = r#"{"expected_version":1,"patch":{"amount_rp":1000001}}"#;
+        let (status, reply) = send_to(&app, &revise, Some(&token), Some("bad"), rich).await;
+        assert_eq!((status, code(&reply)), (422, "INSUFFICIENT_CASH"));
+        let foreign = r#"{"expected_version":1,"patch":{"ingredient_id":"ing_box"}}"#;
+        let (status, _) = send_to(&app, &revise, Some(&token), Some("bad"), foreign).await;
+        assert_eq!(status, 422);
+
+        let body =
+            r#"{"expected_version":1,"patch":{"quantity":8.5,"amount_rp":140000,"note":"nego"}}"#;
+        let (status, new) = send_to(&app, &revise, Some(&token), Some("r1"), body).await;
+        assert_eq!(status, 200, "{new}");
+        let draft = &new["data"];
+        assert_eq!(
+            (&draft["version"], &draft["id"]),
+            (&json!(2), &json!(id.as_str()))
+        );
+        assert_eq!(draft["status"], "awaiting_approval");
+        assert_eq!(draft["quantity"], 8.5);
+        assert_eq!(draft["impact"]["cash_after_rp"], 860_000);
+        assert_eq!(draft["impact"]["stock_after_base"], 13_500);
+        assert_eq!(draft["payload"]["note"], "nego");
+        let (_, replay) = send_to(&app, &revise, Some(&token), Some("r1"), body).await;
+        assert_eq!(replay["data"], new["data"]);
+        assert_eq!(ledger(&pool).await, UNTOUCHED);
+
+        // The old version can no longer be saved, the new one is saved with its own numbers.
+        let approve = format!("/{id}/approve");
+        let (status, reply) = send_to(&app, &approve, Some(&token), Some("a1"), V1).await;
+        assert_eq!((status, code(&reply)), (409, "STALE_DATA"));
+        let v2 = r#"{"expected_version":2}"#;
+        let (status, reply) = send_to(&app, &approve, Some(&token), Some("a2"), v2).await;
+        assert_eq!(status, 200, "{reply}");
+        assert_eq!(reply["data"]["draft"]["version"], 2);
+        let after = (860_000, 13_500, 1, 1, 1);
+        assert_eq!(ledger(&pool).await, after);
+
+        let id = new_draft(&app, &token, "k2").await;
+        let (status, _) =
+            send_to(&app, &format!("/{id}/cancel"), Some(&token), Some("c1"), V1).await;
+        assert_eq!(status, 200);
+        let approve = format!("/{id}/approve");
+        let (status, _) = send_to(&app, &approve, Some(&token), Some("a3"), V1).await;
+        assert_eq!(status, 409);
+        assert_eq!(ledger(&pool).await, after);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn stale_expired_and_foreign_drafts_are_not_saved() {
+        let pool = common::database().await;
+        let app = app(Some(pool.clone()), None);
+        let owner = token("user_clerkMochi");
+        // The second draft was reviewed with the balance before the first one was saved.
+        let (first, second) = (
+            new_draft(&app, &owner, "k1").await,
+            new_draft(&app, &owner, "k2").await,
+        );
+        let other = token("user_clerkOther");
+        for action in ["approve", "cancel"] {
+            let path = format!("/{first}/{action}");
+            let (status, reply) = send_to(&app, &path, Some(&other), Some("x"), V1).await;
+            assert_eq!((status, code(&reply)), (403, "FORBIDDEN"));
+            let (status, _) = send_to(&app, &path, None, Some("x"), V1).await;
+            assert_eq!(status, 401);
+            let (status, _) = send_to(&app, &path, Some(&owner), None, V1).await;
+            assert_eq!(status, 400);
+        }
+        for missing in ["/tidak-ada/approve", "/a%00b/approve"] {
+            let (status, _) = send_to(&app, missing, Some(&owner), Some("x"), V1).await;
+            assert_eq!(status, 404);
+        }
+        let approve = |id: &str| format!("/{id}/approve");
+        let (status, _) = send_to(&app, &approve(&first), Some(&owner), Some("a1"), V1).await;
+        assert_eq!(status, 200);
+        let after = (825_000, 15_000, 1, 1, 1);
+        let (status, reply) = send_to(&app, &approve(&second), Some(&owner), Some("a2"), V1).await;
+        assert_eq!((status, code(&reply)), (409, "STALE_DATA"));
+
+        let third = new_draft(&app, &owner, "k3").await;
+        sqlx::query("UPDATE agent_plans SET expires_at = now() WHERE id = $1")
+            .bind(&third)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, reply) = send_to(&app, &approve(&third), Some(&owner), Some("a3"), V1).await;
+        assert_eq!((status, code(&reply)), (409, "PLAN_EXPIRED"));
+
+        // A failure in the last write rolls back every earlier one.
+        let fourth = new_draft(&app, &owner, "k4").await;
+        sqlx::query("ALTER TABLE ingredient_price_histories RENAME TO hidden")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, reply) = send_to(&app, &approve(&fourth), Some(&owner), Some("a4"), V1).await;
+        assert_eq!((status, code(&reply)), (500, "INTERNAL_ERROR"));
+        assert_eq!(ledger(&pool).await, after);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn late_correction_after_approval_asks_for_the_total_again() {
+        let pool = common::database().await;
+        let (model, _) = provider(vec![
+            buy(json!({ "ingredient": "BAHAN_1", "quantity": "JUMLAH_1", "total": "NOMINAL_1" })),
+            buy(json!({ "ingredient": "BAHAN_1", "quantity": "JUMLAH_2", "total": "NOMINAL_1" })),
+        ])
+        .await;
+        let app = app(Some(pool.clone()), Some(model));
+        let token = token("user_clerkMochi");
+        let id = new_draft(&app, &token, "k1").await;
+        let path = format!("/{id}/approve");
+        let (status, _) = send_to(&app, &path, Some(&token), Some("a1"), V1).await;
+        assert_eq!(status, 200);
+        let late = r#"{"prompt":"eh salah, jadi 8 kg"}"#;
+        let (_, reply) = send(&app, Some(&token), Some("k2"), late).await;
+        assert_eq!(reply["data"]["kind"], "clarify", "{reply}");
     }
 
     #[tokio::test]

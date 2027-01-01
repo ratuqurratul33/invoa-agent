@@ -5,7 +5,7 @@
 //! so a model can neither invent an amount nor leak a name that the business has saved.
 use std::ops::Range;
 
-const MAX_RP: i64 = 10_000_000_000;
+pub(crate) const MAX_RP: i64 = 10_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
@@ -17,7 +17,7 @@ pub enum Unit {
 }
 
 impl Unit {
-    fn parse(word: &str) -> Option<Self> {
+    pub(crate) fn parse(word: &str) -> Option<Self> {
         Some(match word {
             "g" | "gr" | "gram" => Self::G,
             "kg" | "kilo" | "kilogram" => Self::Kg,
@@ -47,6 +47,12 @@ impl Unit {
             Self::L => ("ml", 1_000),
             Self::Pcs => ("pcs", 1),
         }
+    }
+
+    /// Whole base units. `None` when the quantity is finer than one base unit.
+    pub(crate) fn to_base(self, milli: i64) -> Option<i64> {
+        let scaled = milli.checked_mul(self.base().1)?;
+        (scaled % 1_000 == 0).then_some(scaled / 1_000)
     }
 }
 

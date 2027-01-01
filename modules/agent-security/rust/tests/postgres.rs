@@ -158,6 +158,7 @@ async fn revise(
                     payload: &json!({ "ingredient_id": "ing_gula", "qty_base": 8_000, "total_rp": 140_000 }),
                     impact: &impact(8_000, 140_000),
                     lifetime_minutes: 15,
+                    result: json!({}),
                 })
                 .await
         }

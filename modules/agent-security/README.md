@@ -57,6 +57,8 @@ Alur satu pesan (`assistant::Assistant::respond`, fitur `postgres`):
 
 Jika model gagal, kalimat pembelian yang lengkap tetap dibaca secara lokal. Kalimat lain menerima `AI_UNAVAILABLE` agar UI menawarkan form manual.
 
-**Endpoint** `POST /api/agent/drafts` ada di `backend/src/agent.rs`. Body: `{"prompt": "...", "source": "AI"}` dengan JWT Clerk dan `Idempotency-Key`. Respons sukses memakai envelope v1 dan `data.kind` berisi `draft`, `clarify` atau `answer`, sesuai `AgentDraftResponse` di `web/src/types.ts`. Mengulang key yang sama mengembalikan draft yang sama. Tanpa `AGENT_LLM_*`, hanya kalimat pembelian lengkap yang terbaca. Route `revise`, `approve` dan `cancel` belum dipasang.
+**Endpoint** `POST /api/agent/drafts` ada di `backend/src/agent.rs`. Body: `{"prompt": "...", "source": "AI"}` dengan JWT Clerk dan `Idempotency-Key`. Respons sukses memakai envelope v1 dan `data.kind` berisi `draft`, `clarify` atau `answer`, sesuai `AgentDraftResponse` di `web/src/types.ts`. Mengulang key yang sama mengembalikan draft yang sama. Tanpa `AGENT_LLM_*`, hanya kalimat pembelian lengkap yang terbaca.
+
+`POST /api/agent/drafts/{id}/revise`, `/approve` dan `/cancel` memakai berkas yang sama. `approve` mengunci kas dan stok, menolak bila nilainya berubah sejak pratinjau, lalu menyimpan pembelian lewat `backend/src/purchase.rs` dalam satu transaksi: kas, stok, harga beli terakhir, riwayat harga dan audit. Harga dasar HPP tidak berubah. `purchase::lock` dan `purchase::record` bisa dipakai ulang oleh `POST /api/v1/purchases`. Setelah draft disetujui, jumlah dan totalnya tidak dipakai lagi untuk percakapan berikutnya.
 
 **Batasan:** baru pembelian satu bahan dan cek stok. Kata biasa yang bukan nama tersimpan tetap terkirim ke penyedia LLM. Tanggal selain hari ini dan kemarin memakai form manual. Pengujian memakai model tiruan.
