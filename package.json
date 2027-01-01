@@ -10,6 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
+    "db:schema": "node modules/data-hpp/scripts/db.mjs schema",
     "db:check": "node modules/data-hpp/scripts/db.mjs check",
     "db:migrate": "node modules/data-hpp/scripts/db.mjs migrate",
     "db:seed": "node modules/data-hpp/scripts/db.mjs seed",

@@ -6,6 +6,8 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Version](https://img.shields.io/badge/version-v0.2.0--frontend--ui-16A34A)](./CHANGELOG.md)
 
+Untuk build Vercel, gunakan [panduan preview](../docs/deployment-preview.md) dari root repositori.
+
 Antarmuka web responsif (Desktop & Mobile) untuk **INVOA Agent** (*Invoice Automation & Human-in-the-Loop AI Agent* bagi UMKM Indonesia), dikembangkan oleh **Salma Nur Oktavia** pada branch `feat/frontend-ui`.
 
 > Branch ini **hanya memodifikasi folder `frontend/`** sehingga aman terhadap `main`, backend Rust, serta branch rekan tim lainnya.

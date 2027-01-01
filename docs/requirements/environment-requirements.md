@@ -21,9 +21,9 @@ File contoh: `frontend/.env.example`
 |---|---:|---:|---|
 | `VITE_API_BASE_URL` | Mode API | Ya | Origin Axum tanpa /api/v1 |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Mode API | Ya | Publishable key Clerk untuk environment terkait |
-| `VITE_APP_ENV` | Tidak | Ya | Nama environment tampilan |
+| `VITE_APP_ENV` | Build Vercel | Ya | `demo` untuk preview sintetis, `preview` untuk staging atau `production` untuk rilis |
 
-Kosongkan kedua variabel mode API untuk demo lokal. Jika hanya satu terisi, aplikasi menolak membuka ruang kerja.
+Lihat [pemeriksaan deployment](../deployment-preview.md) untuk pemisahan target. Kosongkan kedua variabel mode API untuk demo lokal. Jika hanya satu terisi, aplikasi menolak membuka ruang kerja.
 
 ## Aturan
 

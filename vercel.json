@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm --prefix frontend ci --ignore-scripts",
+  "buildCommand": "npm --prefix frontend run build:vercel",
+  "outputDirectory": "frontend/dist",
+  "rewrites": [
+    { "source": "/app/:path*", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/health", "destination": "/index.html" }
+  ]
+}

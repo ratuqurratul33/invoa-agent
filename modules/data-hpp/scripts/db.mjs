@@ -250,7 +250,7 @@ async function main() {
     return;
   }
 
-  if (cmd === "verify") {
+  if (cmd === "verify" || cmd === "schema") {
     await withClient(async (client, target) => {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
       const applied = await client.query("SELECT version FROM schema_migrations");
@@ -264,6 +264,11 @@ async function main() {
            AND indrelid = 'public.audit_logs'::regclass AND indisvalid AND indisready`,
       );
       if (!replay.rowCount) throw new CliError("Indeks idx_audit_confirmation_replay belum siap.");
+      if (cmd === "schema") {
+        await client.query("COMMIT");
+        console.log("OK migration history and confirmation index verified");
+        return;
+      }
       const counts = await snapshotCounts(client, profileId);
 
       const cashRes = await client.query(
@@ -324,7 +329,7 @@ async function main() {
     return;
   }
 
-  throw new CliError(`Perintah tidak dikenal: ${cmd}. Gunakan check|migrate|seed|reset|verify.`);
+  throw new CliError(`Perintah tidak dikenal: ${cmd}. Gunakan check|schema|migrate|seed|reset|verify.`);
 }
 
 main().catch((err) => {

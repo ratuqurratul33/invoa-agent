@@ -318,3 +318,22 @@ test("invoice filter can reach paid invoices beyond the first API page", async (
     ),
   );
 });
+
+test("Vercel builds separate synthetic preview, API preview and production", async () => {
+  const { checkDeployment } = await import("./deployment.mjs");
+  const preview = { VERCEL_ENV: "preview", VITE_APP_ENV: "demo" };
+  const live = { VERCEL_ENV: "production", VITE_APP_ENV: "production",
+    VITE_API_BASE_URL: "https://api.example.test", VITE_CLERK_PUBLISHABLE_KEY: "pk_live_example" };
+  assert.equal(checkDeployment(preview), "demo");
+  assert.equal(checkDeployment(live), "production");
+  assert.equal(checkDeployment({ ...live, VERCEL_ENV: "preview", VITE_APP_ENV: "preview",
+    VITE_CLERK_PUBLISHABLE_KEY: "pk_test_example" }), "preview");
+  for (const invalid of [
+    {}, { VERCEL_ENV: "preview" }, { ...preview, VERCEL_ENV: "production" },
+    { ...preview, VITE_API_BASE_URL: live.VITE_API_BASE_URL },
+    { ...live, VITE_CLERK_PUBLISHABLE_KEY: "pk_test_example" },
+    { ...live, VITE_DATABASE_URL: "secret" },
+    { ...live, VITE_API_BASE_URL: "http://localhost:8080" },
+    { ...live, VITE_API_BASE_URL: "https://example.test/api/v1" },
+  ]) assert.throws(() => checkDeployment(invalid));
+});
