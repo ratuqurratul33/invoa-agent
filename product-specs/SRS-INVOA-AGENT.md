@@ -143,7 +143,7 @@ Pemilik membuat campaign dengan periode, menu sasaran, serta diskon per item →
 | BR-16 | Dashboard utama hanya memuat ringkasan keuangan/invoice dan perhatian; rincian stok, HPP, serta food cost ada di menu terkait. |
 | BR-17 | Arsip CSV laporan ringkasan tidak langsung dianggap transaksi sumber untuk menghitung dashboard baru. |
 
-**Penajaman teknis yang perlu diputuskan Technical Lead:** kapan stok bahan berkurang untuk invoice belum dibayar (saat invoice terbit, saat barang diserahkan, atau saat lunas). Sampai diputuskan, implementasi tidak boleh mengurangi stok pada dua peristiwa berbeda. Aturan pembatalan invoice setelah stok terpakai juga harus mengikuti keputusan yang sama.
+**Keputusan PM v1.** Draft tidak mengubah stok. Saat invoice terbit, stok berkurang sekali. Pembayaran menambah kas dan menghasilkan kwitansi tanpa mengurangi stok lagi. Pembatalan sebelum pembayaran dan penyerahan mengembalikan stok sekali. Invoice lunas tidak bisa dibatalkan. Penjualan tunai menggabungkan penerbitan dan pembayaran secara atomik.
 
 ## 8. Status, kegagalan, dan konsistensi
 
@@ -257,4 +257,4 @@ Frontend React/TypeScript dan API Rust dikembangkan sebagai komponen terpisah. S
 | Campaign, diskon, pajak | SRS-13, BR-12 sampai BR-13 |
 | Dashboard sederhana dan delapan menu | SRS-02, SRS-18, BR-16 |
 
-**Review Business Owner:** verifikasi cakupan dan alur pengguna. **Review Technical Lead:** putuskan waktu pengurangan stok pada invoice, arsitektur fisik, presisi perhitungan, pilihan integrasi, dan pengendalian transaksi. Catat nama, tanggal, versi, serta keputusan review sebelum SRS berstatus disetujui.
+**Review Business Owner:** verifikasi cakupan dan alur pengguna. **Review Technical Lead:** verifikasi pengurangan stok sekali saat penerbitan, lalu tinjau arsitektur fisik, presisi perhitungan, pilihan integrasi, dan pengendalian transaksi. Catat nama, tanggal, versi, serta keputusan review sebelum SRS berstatus disetujui.

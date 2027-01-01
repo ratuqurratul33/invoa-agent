@@ -6,25 +6,27 @@ Database utama adalah Neon PostgreSQL. Backend Rust mengakses database melalui c
 
 ## Entitas utama
 
+Daftar konsep domain. Sebagian seperti roles, permissions dan histori percakapan masih berupa kebutuhan logis. Verifikasi tabel fisik di migration Raka.
+
 | Entitas | Fungsi |
 |---|---|
 | `users` | Identitas akun dan credential reference |
-| `profiles` | Profil kedai dan pemilik |
+| `business_profiles` | Profil kedai dan pemilik |
 | `roles`, `permissions` | Hak akses |
 | `cash_accounts` | Kas Tunai dan Bank Demo |
 | `cash_movements` | Mutasi masuk/keluar yang sudah disetujui |
 | `partners` | Entitas pihak luar dengan role `customer`, `supplier`, atau `both` |
 | `ingredients` | Bahan, satuan, dan status aktif |
-| `ingredient_price_history` | Riwayat harga beli |
+| `ingredient_price_histories` | Riwayat harga beli |
 | `hpp_bases` | Versi dasar HPP yang disetujui |
-| `menus`, `recipes`, `recipe_items` | Menu dan komposisi resep |
-| `invoices`, `invoice_items` | Invoice dan item invoice |
+| `menu_items`, `menu_compositions`, `recipe_components`, `recipe_lines` | Menu dan komposisi resep |
+| `invoices`, `invoice_lines` | Invoice dan item invoice |
 | `payments`, `receipts` | Pembayaran penuh dan kwitansi |
-| `purchases`, `purchase_items` | Pembelian bahan |
+| `purchases`, `purchase_lines` | Pembelian bahan |
 | `campaigns` | Campaign dan diskon |
-| `ocr_documents` | Dokumen OCR dan draft hasil baca |
-| `csv_imports` | Riwayat import dan hasil validasi |
-| `voa_threads`, `voa_messages`, `approval_drafts` | Percakapan AI dan draft approval |
+| `ocr_drafts` | Dokumen OCR dan draft hasil baca |
+| `import_batches`, `import_rows` | Riwayat import dan hasil validasi |
+| `voa_threads`, `voa_messages`, `agent_plans` | Percakapan AI dan draft approval |
 | `audit_logs` | Jejak perubahan read-only |
 
 ## Istilah Mitra dan Supplier
@@ -59,4 +61,10 @@ Index diperlukan untuk `profile_id`, status invoice, due date, cash account, ing
 ## Catatan contoh UI
 
 Dataset “Kedai Demo” dari design system hanya digunakan sebagai contoh tampilan dan acceptance test. Dataset tersebut belum menjadi seed atau data lokal di branch ini.
+
+## Target migration terpisah bersama Raka dan Kia
+
+- Pertahankan PK internal `users.id`. Tambahkan `users.clerk_user_id` unik dari JWT `sub` yang tervalidasi. Izinkan `password_hash` NULL untuk Clerk. Migration awal masih mewajibkan hash. Jangan membuat password dummy atau menautkan otomatis lewat email.
+- Audit constraint dan replay yang ada sebelum merancang satu tabel idempotensi bersama. Pastikan keunikan `(profile_id, operasi, idempotency_key)`, fingerprint target dan payload, serta hasil replay tersimpan konsisten dengan transaksi bisnis.
+- Verifikasi dukungan versi harga bahan/menu, bukti penyerahan untuk pembatalan, dan konversi presisi sesuai [API](api-requirements.md). Perubahan harga dasar berlaku per bahan dalam satu usaha. Pertahankan nilai historis invoice.
 
