@@ -114,23 +114,21 @@ const FAQS = [
     a: "Tidak pernah. VOA hanya menyusun draf, melakukan perhitungan, dan menampilkan simulasi dampak. Saldo kas, stok, dan dasar HPP aktif baru berubah setelah Anda menyetujuinya.",
   },
   {
-    q: "Apakah akun demo memakai data usaha asli?",
-    a: "Tidak. Akun demo menggunakan data sintetis Mochi Hipud agar Anda bisa mencoba seluruh alur (invoice, OCR bon, CSV, HPP, dan persetujuan VOA) dengan aman.",
+    q: "Bagaimana keamanan data usaha dan riwayat perubahan saya?",
+    a: "Setiap akun terisolasi per profil usaha dengan kata sandi kuat serta sesi terenkripsi. Seluruh perubahan penting seperti persetujuan draf VOA, pelunasan invoice, dan pembaruan HPP tercatat dalam log audit.",
   },
 ];
 
 const MINI_BARS = [24, 30, 28, 36, 44, 52, 62, 68, 76, 88];
 
 export function IntroPage() {
-  const { enterDemoMode } = useApp();
+  const { authenticated } = useApp();
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [activeCard, setActiveCard] = useState("dashboard");
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   function openFeature(route: string) {
-    if(!import.meta.env.VITE_API_BASE_URL)enterDemoMode();
-    navigate(route);
+    navigate(authenticated ? route : "/login");
   }
 
   // GSAP slicing choreography following greensock/gsap-skills:
@@ -185,17 +183,19 @@ export function IntroPage() {
           delay: 0.5,
         });
 
-        // 3. Scroll-scrubbed parallax drift on the hero showcase
-        gsap.to(".gsap-hero-showcase", {
-          y: -36,
-          ease: "none",
-          scrollTrigger: {
-            trigger: "#beranda",
-            start: "top top",
-            end: "bottom top",
-            scrub: 0.6,
-          },
-        });
+        // 3. Scroll-scrubbed parallax drift on the hero showcase (use DOM ref to avoid scoped "#beranda" warning)
+        if (rootRef.current) {
+          gsap.to(".gsap-hero-showcase", {
+            y: -36,
+            ease: "none",
+            scrollTrigger: {
+              trigger: rootRef.current,
+              start: "top top",
+              end: "bottom top",
+              scrub: 0.6,
+            },
+          });
+        }
 
         // 4. Scroll reveals using safe fromTo + immediateRefresh: false so
         // elements NEVER get stuck hidden on fast scrolls or hash-anchor jumps.
@@ -258,9 +258,11 @@ export function IntroPage() {
         {/* Top Navbar — clean, no "Coba Demo" button beside "Masuk" */}
         <header className="gsap-nav relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
           <a href="#beranda" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-[12px] font-extrabold tracking-tight text-[#1E35D8] shadow-md">
-              IA
-            </span>
+            <img
+              src="/assets/invoa-app-logo.png"
+              alt="INVOA AGENT Logo"
+              className="h-9 w-9 rounded-xl object-contain shadow-md"
+            />
             <span className="text-[13px] font-extrabold tracking-[0.06em] uppercase">
               INVOA AGENT
             </span>
@@ -451,48 +453,28 @@ export function IntroPage() {
         <div className="gsap-feature-grid mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURE_CARDS.map((card) => {
             const Icon = card.icon;
-            const isSelected = activeCard === card.key;
             return (
               <button
                 key={card.key}
                 type="button"
-                onMouseEnter={() => setActiveCard(card.key)}
                 onClick={() => openFeature(card.route)}
-                className={`gsap-feature-card group flex min-h-[196px] flex-col items-start justify-between rounded-2xl border p-5 text-left transition duration-200 ${
-                  isSelected
-                    ? "border-[#1F39E8] bg-gradient-to-br from-[#2844F5] to-[#1A31C9] text-white shadow-[0_18px_38px_rgba(31,57,232,0.32)]"
-                    : "border-[#E6EAF5] bg-white text-[#0B1236] shadow-[0_4px_18px_rgba(15,23,66,0.035)] hover:border-[#BFCBFF]"
-                }`}
+                className="gsap-feature-card group flex min-h-[196px] flex-col items-start justify-between rounded-2xl border-[1.5px] border-[#E6EAF5] bg-white p-5 text-left text-[#0B1236] shadow-[0_4px_18px_rgba(15,23,66,0.035)] outline-none transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-[#2B46F5] hover:shadow-[0_12px_28px_rgba(43,70,245,0.12),0_0_0_1px_rgba(43,70,245,0.2)] focus-visible:border-[#2B46F5] focus-visible:ring-2 focus-visible:ring-[#2B46F5]/25"
               >
                 <div>
-                  <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
-                      isSelected
-                        ? "bg-white/15 text-white"
-                        : "bg-[#EEF2FF] text-[#2B46F5]"
-                    }`}
-                  >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#2B46F5] transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:bg-[#E2E9FF]">
                     <Icon className="h-[18px] w-[18px]" />
                   </span>
-                  <h3 className="mt-5 text-[15px] font-extrabold tracking-tight">
+                  <h3 className="mt-5 text-[15px] font-extrabold tracking-tight text-[#0B1236]">
                     {card.title}
                   </h3>
-                  <p
-                    className={`mt-1.5 text-xs leading-relaxed ${
-                      isSelected ? "text-white/80" : "text-[#6A7596]"
-                    }`}
-                  >
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#6A7596]">
                     {card.desc}
                   </p>
                 </div>
 
-                <span
-                  className={`mt-5 inline-flex items-center gap-1.5 text-xs font-bold transition ${
-                    isSelected ? "text-white" : "text-[#2B46F5]"
-                  }`}
-                >
+                <span className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-[#2B46F5]">
                   Jelajahi
-                  <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-1" />
                 </span>
               </button>
             );
@@ -581,9 +563,11 @@ export function IntroPage() {
       <footer className="bg-[#0A0F33] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-[12px] font-extrabold text-[#1E35D8]">
-              IA
-            </span>
+            <img
+              src="/assets/invoa-app-logo.png"
+              alt="INVOA AGENT Logo"
+              className="h-9 w-9 rounded-xl object-contain shadow-md"
+            />
             <span className="text-[13px] font-extrabold tracking-[0.06em] uppercase">
               INVOA AGENT
             </span>
