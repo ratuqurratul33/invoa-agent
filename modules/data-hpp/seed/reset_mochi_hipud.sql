@@ -16,6 +16,7 @@ BEGIN
 END;
 $guard$;
 
+DELETE FROM api_idempotency WHERE profile_id = 'profile_mochi_hipud_demo';
 DELETE FROM audit_logs WHERE profile_id = 'profile_mochi_hipud_demo';
 DELETE FROM agent_plans WHERE profile_id = 'profile_mochi_hipud_demo';
 DELETE FROM ocr_drafts WHERE profile_id = 'profile_mochi_hipud_demo';

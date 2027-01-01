@@ -30,3 +30,20 @@ docker run --rm -v "${PWD}/modules/hpp-calculator:/work" -v invoa-cargo-registry
 - **Ke Ratu (`ratuqurratul33`):** panggil `invoa_hpp_calculator::calculate_menu_hpp` dari endpoint backend Rust (mis. usulan route `/api/menus/:id/hpp` dan `/api/agent/drafts`).
 - **Ke Rizkia (`luminariadev`):** gunakan `apply_tool_input` untuk meneruskan argumen tool `simulate_hpp_food_cost` dari `modules/agent-security/contracts/tools.json`.
 - **Ke Salma:** rujuk `contracts/hpp-calculator-contract.md` untuk membedakan `active`, `simulated`, dan `discounted_active` pada halaman Menu & HPP.
+
+## Persetujuan harga v1 dan contoh batas
+
+Untuk `POST /api/v1/menus/{id}/hpp-approval`, server memverifikasi profil dari sesi dan relasi bahan ke menu. Migrasi 0005 memisahkan versi harga yang ditinjau dari nomor urut histori persetujuan.
+
+- `approval_type=base_price` memakai `ingredients.price_version` sebagai `expected_version`. Trigger menaikkan versi saat harga beli terakhir, harga dasar atau satuan dasar berubah. Pembelian hanya memperbarui harga beli terakhir. Untuk persetujuan, perbarui harga dasar dari harga beli tersimpan, tambah `base_price_version` dan catat riwayat dalam satu transaksi. Semua menu yang memakai bahan tersebut membaca harga dasar yang sama.
+- `approval_type=selling_price` memakai `menu_items.price_version`. Trigger menaikkan versi saat harga jual berubah. Invoice lama tetap membaca harga dari baris invoice.
+- Batasi UPDATE dengan profil, ID serta versi yang ditinjau. Untuk objek berizin yang versinya berubah, kembalikan `STALE_DATA` tanpa mutasi. Ambil versi baru melalui RETURNING. Jangan menulis `price_version` secara manual. Versi awal harga bahan bernilai 1 setelah migrasi. Muat ulang pratinjau lama sebelum persetujuan.
+
+Untuk 1 g per porsi tanpa biaya tambahan, gunakan target food cost 40%.
+
+| Harga per gram | HPP per porsi | Harga minimum | Rekomendasi |
+|---|---:|---:|---:|
+| Rp1.000,4999 | Rp1.000 | Rp2.500 | Rp2.500 |
+| Rp1.000,5000 | Rp1.001 | Rp2.503 | Rp3.000 |
+
+Pada baris kedua, Rp1.001 dibagi 40% menghasilkan Rp2.502,50. Harga minimum dibulatkan ke atas ke rupiah utuh. Hanya rekomendasi komersial yang dibulatkan ke atas ke kelipatan Rp500. Contoh diuji di `tests/acceptance_mochi_hipud.rs` dan pengujian versi lintas menu di `../data-hpp/scripts/test/ingredient.integration.mjs`.
