@@ -11,6 +11,15 @@ import type {AgentDraftResponse} from "../integrations/agent-security/types";
 import { useApp } from "../data/demoStore";
 import { computeMenuHpp, formatRupiah, todayIso } from "../utils/format";
 
+import { readableReply } from "../integrations/agent-security/lib/tools";
+
+const livePrompts = (menu: string, cash: string) => [
+  menu === "Mochi Original Box" ? "Simulasi HPP Mochi Original Box jika Gula Pasir Rp17.500/kg" : "Hitung HPP " + menu,
+  "Catat biaya listrik 50rb dari " + cash,
+  "Cek stok gula pasir",
+  "Beli gula pasir 10 kg Rp175.000 dari " + cash,
+];
+
 const QUICK_PROMPTS = [
   "Beli gula pasir 10 kg Rp175.000",
   "Catat biaya listrik dapur Rp85.000",
@@ -248,6 +257,14 @@ export function VoaAgentDrawer() {
   }, [panel]);
   const blocked=["loading","saving","awaiting_approval"].includes(panelState.kind);
 
+  const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = transcript.current;
+    if (!voaOpen || !el) return;
+    if (panelState.kind === "idle") el.scrollTop = 0;
+    else el.scrollTop = el.scrollHeight;
+  }, [voaOpen, panelState, chatHistory]);
+
   async function handleSend(text: string) {
     if(blocked)return;
     setGuardMessage("");
@@ -262,7 +279,17 @@ export function VoaAgentDrawer() {
       return;
     }
     const redacted = redactPii(sanitized.text);
-    setChatHistory((prev) => [...prev, { role: "user", text: redacted }]);
+    // Archive only the visible reply, never old approval controls or draft payloads.
+    const reply = panelState.kind === "answer" ? readableReply(panelState.answer)
+      : panelState.kind === "clarifying" ? panelState.question
+      : panelState.kind === "success" ? readableReply(panelState.draft.summary) + " · " + panelState.message
+      : panelState.kind === "cancelled" || panelState.kind === "expired" ? panelState.message
+      : "";
+    setChatHistory((prev) => [
+      ...prev.slice(-38),
+      ...(reply ? [{ role: "voa" as const, text: reply }] : []),
+      { role: "user", text: redacted },
+    ]);
     setPrompt("");
     await panel.start(redacted);
   }
@@ -300,7 +327,7 @@ export function VoaAgentDrawer() {
           </button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div ref={transcript} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           <div className="overflow-hidden rounded-2xl border border-skyGlow/25 bg-gradient-to-br from-cobalt/20 via-indigoDeep/60 to-navyCard p-3">
             <div className="flex items-center gap-3">
               <img
@@ -310,10 +337,10 @@ export function VoaAgentDrawer() {
               />
               <div className="min-w-0">
                 <p className="flex items-center gap-1 text-xs font-bold text-goldSpark">
-                  <Sparkles className="h-3.5 w-3.5" /> Mode Aman (Human-in-the-Loop)
+                  <Sparkles className="h-3.5 w-3.5" /> Anda yang menyetujui transaksi
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-200/90 leading-snug">
-                  Draft AI tidak akan mengubah kas/stok sebelum Anda klik <strong>Simpan</strong>.
+                  Simulasi HPP tidak mengubah harga. Kas dan stok hanya berubah setelah Anda memilih <strong>Simpan</strong>.
                 </p>
               </div>
             </div>
@@ -323,7 +350,7 @@ export function VoaAgentDrawer() {
             {chatHistory.map((m, idx) => (
               <div
                 key={idx}
-                className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                className={`break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                   m.role === "user"
                     ? "ml-8 bg-cobalt text-white"
                     : "mr-6 border border-[var(--invoa-border)] bg-[var(--invoa-surface)]"
@@ -336,7 +363,7 @@ export function VoaAgentDrawer() {
 
           {/* Real ApprovalPanel from PR #17 */}
           <div className="hitl-scope">
-            {panelState.kind==="answer"? <p role="status">{panelState.answer}</p> : <ApprovalPanel
+            {panelState.kind==="answer"? <p role="status" className="invoa-card-alt mr-4 whitespace-pre-wrap rounded-2xl p-3 text-sm leading-relaxed">{readableReply(panelState.answer)}</p> : <ApprovalPanel
               state={panelState}
               onApprove={panel.onApprove}
               onRevise={panel.onRevise}
@@ -356,7 +383,7 @@ export function VoaAgentDrawer() {
                 Coba instruksi cepat
               </p>
               <div className="flex flex-col gap-1.5">
-                {QUICK_PROMPTS.map((q) => (
+                {(api ? livePrompts(menus[0]?.name ?? "", cashAccounts[0]?.name ?? "") : QUICK_PROMPTS).map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -388,8 +415,9 @@ export function VoaAgentDrawer() {
               type="text"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Contoh: beli gula pasir 10 kg Rp175.000"
-              className="invoa-input flex-1"
+              aria-label="Pesan untuk VOA"
+              placeholder="Tanya stok, hitung HPP, atau catat biaya…"
+              className="invoa-input min-w-0 flex-1"
             />
             <button
               type="submit"

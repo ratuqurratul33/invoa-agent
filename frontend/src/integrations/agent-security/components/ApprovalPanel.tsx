@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ClarificationCandidate, DraftPlan, PanelState } from "../types";
-import { formatRupiah } from "../lib/tools";
+import { formatRupiah, readableReply } from "../lib/tools";
 import "./ApprovalPanel.css";
 
 export interface ApprovalPanelProps {
@@ -162,7 +162,7 @@ export function ApprovalPanel({
   const parsedAmount = Number(amountInput);
   const parsedQty = qtyInput ? Number(qtyInput) : undefined;
   const validEdit =
-    Number.isFinite(parsedAmount) &&
+    Number.isSafeInteger(parsedAmount) &&
     parsedAmount > 0 &&
     (parsedQty === undefined || (Number.isFinite(parsedQty) && parsedQty > 0));
 
@@ -180,14 +180,14 @@ export function ApprovalPanel({
       </header>
 
       <h3 className="hitl-title">{draft.title}</h3>
-      <p className="hitl-summary">{draft.summary}</p>
+      <p className="hitl-summary">{readableReply(draft.summary)}</p>
 
       {draft.steps.length > 0 && (
         <ol className="hitl-steps" aria-label="Tahapan tool agen">
           {draft.steps.map((step, i) => (
             <li key={`${step.tool}-${i}`}>
               <strong>{step.label}</strong>
-              <small>{step.source}</small>
+              <small>{step.source === "cash_accounts" ? "Akun kas" : step.source === "ingredients" ? "Bahan" : step.source}</small>
             </li>
           ))}
         </ol>
@@ -294,7 +294,7 @@ export function ApprovalPanel({
               onClick={() =>
                 onRevise(draft, {
                   quantity: parsedQty,
-                  amount_rp: Math.round(parsedAmount),
+                  amount_rp: parsedAmount,
                   note: noteInput.trim() || undefined,
                 })
               }

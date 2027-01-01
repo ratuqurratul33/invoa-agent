@@ -401,3 +401,32 @@ test("a 503 from pending identity cannot discard a payment key after a lost resp
   await pay();
   assert.deepEqual(attempts, [attempts[0], attempts[0], attempts[0]]);
 });
+
+test("VOA keeps HPP read-only and approves only the revised expense version", async () => {
+  const requests = [];
+  let refreshed = 0;
+  const draft = {
+    id: "expense-1", version: 1, action: "prepare_expense_draft", status: "awaiting_approval",
+    title: "listrik", summary: "Biaya listrik", amount_rp: 50000, steps: [], payload: {},
+    impact: { cash_before_rp: 100000, cash_after_rp: 50000, requires_separate_hpp_approval: false },
+  };
+  const revised = { ...draft, version: 2, amount_rp: 45000, impact: { ...draft.impact, cash_after_rp: 55000 } };
+  const replies = [{kind:"answer", answer:"HPP Rp6300"}, {kind:"draft",draft}, revised,
+    {draft:{...revised,status:"approved"}, expense_id:"e1"}];
+  const panel = createPanel(agent(client((url, init) => {
+    requests.push([url, JSON.parse(init.body)]);
+    return ok(replies.shift());
+  })), async () => { refreshed++; });
+  await panel.start("HPP Mochi Original Box");
+  assert.equal(panel.read().answer, "HPP Rp6300");
+  await panel.start("Catat biaya listrik 50rb");
+  await panel.onRevise(panel.read().draft, {amount_rp:45000});
+  assert.equal(refreshed, 0);
+  assert.equal(panel.read().draft.amount_rp, 45000);
+  await panel.onApprove(panel.read().draft);
+  assert.equal(panel.read().kind, "success");
+  assert.match(panel.read().message, /Biaya tersimpan/);
+  assert.equal(refreshed, 1);
+  assert.match(requests[3][0], /expense-1\/approve$/);
+  assert.deepEqual(requests[3][1], {expected_version:2});
+});
