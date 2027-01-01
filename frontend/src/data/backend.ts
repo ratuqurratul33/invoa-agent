@@ -65,7 +65,8 @@ export function connect(config: ApiConfig) {
         ["NETWORK", "TIMEOUT", "INVALID_RESPONSE", "INTERNAL_ERROR"].includes(e.code)
       )
         pending.set(operation, request);
-      else pending.delete(operation);
+      // A rejected retry (e.g. identity unavailable) cannot establish whether
+      // the original write committed. Keep any existing entry until success.
       throw e;
     } finally {
       active = false;

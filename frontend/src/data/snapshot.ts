@@ -153,6 +153,13 @@ const serverPage = z.object({
   totalPages: z.int().nonnegative(),
 });
 
+function pageSizeMatches(page: number, limit: number, total: number, pages: number, count: number) {
+  return (
+    Math.ceil(total / limit) === pages &&
+    count === Math.min(limit, Math.max(0, total - (page - 1) * limit))
+  );
+}
+
 export async function readInvoices(
   api: Backend,
   signal: AbortSignal,
@@ -168,8 +175,7 @@ export async function readInvoices(
       const result = serverPage.parse(camel(data(body)));
       if (
         result.page !== page || result.limit !== limit ||
-        Math.ceil(result.totalItems / limit) !== result.totalPages ||
-        result.items.length !== Math.min(limit, Math.max(0, result.totalItems - (page - 1) * limit)) ||
+        !pageSizeMatches(page, limit, result.totalItems, result.totalPages, result.items.length) ||
         new Set(result.items.map(item => item.id)).size !== result.items.length ||
         (status && result.items.some(item => item.status !== status))
       ) throw Error("Invalid invoice page");
@@ -184,16 +190,26 @@ export async function readInvoiceSnapshot(api: Backend, signal: AbortSignal) {
   const rows: z.infer<typeof invoice>[] = [];
   const seen = new Set<string>();
   let pages = 1;
+  let expectedTotal: number | undefined;
+  let expectedLimit: number | undefined;
   for (let page = 1; page <= pages; page++) {
     const path = "/api/v1/invoices" + (page === 1 ? "" : "?page=" + page);
     const result = await api.http.read(
       path,
       (body) => {
         const value = invoicePage.parse(camel(data(body)));
+        const total = "totalItems" in value ? value.totalItems : undefined;
+        const limit = "limit" in value ? value.limit : undefined;
+        if (page === 1) {
+          expectedTotal = total;
+          expectedLimit = limit;
+        }
         if (
           value.page !== page ||
-          ("totalItems" in value && value.totalItems !== undefined
-            ? !value.limit || value.totalPages !== Math.ceil(value.totalItems / value.limit)
+          total !== expectedTotal ||
+          limit !== expectedLimit ||
+          (total !== undefined
+            ? !limit || !pageSizeMatches(page, limit, total, value.totalPages, value.items.length)
             : value.totalPages > 100) ||
           (page > 1 && value.totalPages !== pages) ||
           (!value.items.length && value.totalPages > 1) ||
