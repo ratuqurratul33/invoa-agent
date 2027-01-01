@@ -133,23 +133,84 @@ const invoicePage = z.union([
   z.object({
     items: z.array(invoice),
     page: z.int().positive().default(1),
-    totalPages: z.int().nonnegative().max(100).default(1),
+    totalPages: z.int().nonnegative().default(1),
+    totalItems: z.int().nonnegative().optional(),
+    limit: z.int().min(1).max(100).optional(),
   }),
 ]);
 
-// Dashboard totals and status filters both depend on a complete invoice list.
-export async function readInvoices(api: Backend, signal: AbortSignal) {
+const querySchema = z.object({
+  page: z.int().positive(),
+  limit: z.int().min(1).max(100),
+  status: z.enum(["draft", "unpaid", "paid", "cancelled"]).optional(),
+  q: z.string().optional(),
+});
+const serverPage = z.object({
+  items: z.array(invoice),
+  page: z.int().positive(),
+  limit: z.int().min(1).max(100),
+  totalItems: z.int().nonnegative(),
+  totalPages: z.int().nonnegative(),
+});
+
+function pageSizeMatches(page: number, limit: number, total: number, pages: number, count: number) {
+  return (
+    Math.ceil(total / limit) === pages &&
+    count === Math.min(limit, Math.max(0, total - (page - 1) * limit))
+  );
+}
+
+export async function readInvoices(
+  api: Backend,
+  signal: AbortSignal,
+  query: z.infer<typeof querySchema>,
+) {
+  const { page, limit, status, q } = querySchema.parse(query);
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (status) params.set("status", status);
+  if (q) params.set("q", q);
+  return api.http.read(
+    "/api/v1/invoices?" + params,
+    (body) => {
+      const result = serverPage.parse(camel(data(body)));
+      if (
+        result.page !== page || result.limit !== limit ||
+        !pageSizeMatches(page, limit, result.totalItems, result.totalPages, result.items.length) ||
+        new Set(result.items.map(item => item.id)).size !== result.items.length ||
+        (status && result.items.some(item => item.status !== status))
+      ) throw Error("Invalid invoice page");
+      return result;
+    },
+    signal,
+  );
+}
+
+// Keep complete totals for existing dashboard consumers until #32 switches to server summaries.
+export async function readInvoiceSnapshot(api: Backend, signal: AbortSignal) {
   const rows: z.infer<typeof invoice>[] = [];
   const seen = new Set<string>();
   let pages = 1;
+  let expectedTotal: number | undefined;
+  let expectedLimit: number | undefined;
   for (let page = 1; page <= pages; page++) {
     const path = "/api/v1/invoices" + (page === 1 ? "" : "?page=" + page);
     const result = await api.http.read(
       path,
       (body) => {
         const value = invoicePage.parse(camel(data(body)));
+        const total = "totalItems" in value ? value.totalItems : undefined;
+        const limit = "limit" in value ? value.limit : undefined;
+        if (page === 1) {
+          expectedTotal = total;
+          expectedLimit = limit;
+        }
         if (
           value.page !== page ||
+          total !== expectedTotal ||
+          limit !== expectedLimit ||
+          (total !== undefined
+            ? !limit || !pageSizeMatches(page, limit, total, value.totalPages, value.items.length)
+            : value.totalPages > 100) ||
           (page > 1 && value.totalPages !== pages) ||
           (!value.items.length && value.totalPages > 1) ||
           (value.items.length && !value.totalPages)
@@ -200,7 +261,7 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     list("ingredients", ingredient),
     list("menus", menu),
     list("campaigns", campaign),
-    readInvoices(api, signal),
+    readInvoiceSnapshot(api, signal),
     list("expenses", expense),
     read("settings/tax", tax),
     settings ? list("audit-logs", audit) : [],

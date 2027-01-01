@@ -305,14 +305,30 @@ test("invoice filter can reach paid invoices beyond the first API page", async (
       total_pages: 2,
     });
   });
+  const { readInvoiceSnapshot } = await import("./src/data/snapshot.ts");
   const { readInvoices } = await import("./src/data/snapshot.ts");
-  const rows = await readInvoices(api, new AbortController().signal);
+  const lastPage = await readInvoices(client(() => ok({
+    items: [{ ...invoice, id: "101", status: "LUNAS" }],
+    page: 101, limit: 1, total_items: 101, total_pages: 101,
+  })), new AbortController().signal, { page: 101, limit: 1, status: "paid" });
+  assert.equal(lastPage.items[0].status, "paid");
+  const unstable = client(url => {
+    const page = url.endsWith("?page=2") ? 2 : 1;
+    return ok({
+      page, limit: 2, total_items: page === 1 ? 3 : 4, total_pages: 2,
+      items: [1, 2].map(n => ({ ...invoice, id: page + "-" + n, status: "unpaid" })),
+    });
+  });
+  await assert.rejects(readInvoiceSnapshot(unstable, new AbortController().signal), {
+    code: "INVALID_RESPONSE",
+  });
+  const rows = await readInvoiceSnapshot(api, new AbortController().signal);
   assert.deepEqual(
     rows.map((i) => i.status),
     ["unpaid", "paid"],
   );
   await assert.rejects(
-    readInvoices(
+    readInvoiceSnapshot(
       client(() => ok({ items: [], page: 1, total_pages: 2 })),
       new AbortController().signal,
     ),
@@ -336,4 +352,52 @@ test("Vercel builds separate synthetic preview, API preview and production", asy
     { ...live, VITE_API_BASE_URL: "http://localhost:8080" },
     { ...live, VITE_API_BASE_URL: "https://example.test/api/v1" },
   ]) assert.throws(() => checkDeployment(invalid));
+});
+
+test("server invoice query requests one filtered page and accepts zero total pages", async () => {
+  const { readInvoices } = await import("./src/data/snapshot.ts");
+  const signal = new AbortController().signal;
+  const urls = [];
+  const api = client(url => {
+    urls.push(url);
+    return ok({items: [], page: 1, limit: 10, total_items: 0, total_pages: 0});
+  });
+  const result = await readInvoices(api, signal, { page: 1, limit: 10, status: "paid", q: "A & B" });
+  assert.deepEqual(result, {items: [], page: 1, limit: 10, totalItems: 0, totalPages: 0});
+  assert.deepEqual(urls, ["https://example.test/api/v1/invoices?page=1&limit=10&status=paid&q=A+%26+B"]);
+  await assert.rejects(readInvoices(api, signal, { page: 1, limit: 101 }));
+  assert.equal(urls.length, 1);
+});
+
+test("dashboard rejects truncated v1 invoice pages instead of showing incomplete totals", async () => {
+  const { readInvoiceSnapshot } = await import("./src/data/snapshot.ts");
+  const api = client(() => ok({ items: [], page: 1, limit: 10, total_items: 1, total_pages: 1 }));
+  await assert.rejects(readInvoiceSnapshot(api, new AbortController().signal), {
+    code: "INVALID_RESPONSE",
+  });
+});
+
+test("a 503 from pending identity cannot discard a payment key after a lost response", async () => {
+  const attempts = [];
+  const api = client((_url, init) => {
+    attempts.push([init.headers.get("Idempotency-Key"), init.body]);
+    if (attempts.length === 1) throw Error("lost response");
+    if (attempts.length === 2) {
+      return Response.json({
+        success: false,
+        data: null,
+        message: "Layanan profil belum tersedia.",
+        errors: [{ code: "DATA_UNAVAILABLE" }],
+        request_id: "req_identity",
+      }, { status: 503 });
+    }
+    return ok({ id: "receipt" });
+  });
+  const pay = () => api.pay("inv1", "cash", "TUNAI");
+  await assert.rejects(pay(), { code: "NETWORK" });
+  await assert.rejects(pay(), { code: "SERVICE_UNAVAILABLE", requestId: "req_identity" });
+  assert.equal(attempts.length, 2);
+  await assert.rejects(api.pay("inv1", "other", "TUNAI"), { code: "DUPLICATE_REQUEST" });
+  await pay();
+  assert.deepEqual(attempts, [attempts[0], attempts[0], attempts[0]]);
 });

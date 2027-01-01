@@ -207,6 +207,21 @@ export function ExpensesPage() {
     setOcrOpen(false);
   }
 
+  function openManualExpense() {
+    if (remote) {
+      setPurchaseDate(todayIso());
+      setReceiptNumber("");
+      setTitle("");
+      setQtyKg("");
+      setAmountRp("");
+      setAccountId("");
+      setIngredientId("");
+      setSupplierId("");
+    }
+    setSaveError("");
+    setManualOpen(true);
+  }
+
   async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaveError("");
@@ -269,16 +284,7 @@ export function ExpensesPage() {
               <ScanLine className="h-4 w-4 text-cobalt dark:text-skyGlow" />
               Scan OCR Bon
             </button>
-            <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => {
-              if (remote) {
-                setPurchaseDate(todayIso());
-                setReceiptNumber("");
-                setTitle("");
-                setQtyKg("");
-                setAmountRp("");
-              }
-              setSaveError(""); setManualOpen(true);
-            }}>
+            <button type="button" className="invoa-btn invoa-btn-primary" onClick={openManualExpense}>
               <Plus className="h-4 w-4" />
               Catat Pengeluaran
             </button>
@@ -293,7 +299,7 @@ export function ExpensesPage() {
             description="Catat biaya operasional atau pembelian bahan baku pertama Anda secara manual, unggah foto bon lewat Scan OCR Bon, atau gunakan Impor CSV."
             actions={
               <>
-                <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setManualOpen(true)}>
+                <button type="button" className="invoa-btn invoa-btn-primary" onClick={openManualExpense}>
                   <Plus className="h-4 w-4" />
                   Catat Pengeluaran Pertama
                 </button>
@@ -426,9 +432,9 @@ export function ExpensesPage() {
             </select>
           </label>
 
+          {saveError && <p role="alert">{saveError}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setManualOpen(false)}>Batal</button>
-            {saveError && <p role="alert">{saveError}</p>}
             <button type="submit" className="invoa-btn invoa-btn-primary">Simpan Pengeluaran</button>
           </div>
         </form>

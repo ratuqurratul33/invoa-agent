@@ -14,6 +14,19 @@ jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "json"], optional = true }
+
+[features]
+postgres = ["dep:sqlx"]
+
+[dev-dependencies]
+rand = "0.10"
+rsa = "0.10"
+tower = { version = "0.5", features = ["util"] }
+
+# Key generation is impractically slow without optimization.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 opt-level = 3
