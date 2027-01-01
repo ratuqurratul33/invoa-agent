@@ -37,3 +37,9 @@ Health check: `http://localhost:8080/health`
 - Kontrak endpoint baru harus didokumentasikan sebelum frontend mengintegrasikannya.
 - Backend mengikuti endpoint matrix v1 dan tidak menambah endpoint baru tanpa keputusan PM.
 
+## Target implementasi v1
+
+Selaraskan Axum 0.7 di backend ke 0.8 pada branch implementasi agar kompatibel dengan modul keamanan Kia. Uji router dan middleware setelah upgrade. Ikuti [kontrak API](api-requirements.md) untuk aksi invoice, validasi pagination dan replay.
+
+Bagikan helper penerbitan serta pembayaran dengan cash-sale. Teruskan transaksi DB yang sama ke kedua helper, commit hanya di service terluar. Kunci status invoice dan stok terkait sebelum transisi agar dua key berbeda pun tidak menggandakan mutasi. Gunakan enum Serde bertag `approval_type` dengan field khusus per varian dan tolak field silang.
+

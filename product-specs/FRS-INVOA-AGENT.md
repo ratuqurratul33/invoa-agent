@@ -26,7 +26,7 @@
 
 ## F-06 — Terbitkan invoice dan catat pembayaran penuh
 
-**Input:** pelanggan, item menu, kuantitas, diskon efektif per item, opsi pajak, dan pilihan kas saat pembayaran. **Output:** invoice, pembayaran, mutasi kas, dan kwitansi terpisah. **Alur:** pratinjau → terbitkan → konfirmasi pembayaran penuh → server menyimpan pembayaran dan kwitansi serta menambah kas secara atomik. Transaksi tunai menjalankan penerbitan dan pembayaran dalam satu aksi. **Acceptance criteria:** invoice belum dibayar tidak menambah kas. Konfirmasi ulang tidak menambah kas kedua kali. Pajak memakai nilai setelah diskon. Aturan waktu pengurangan stok mengikuti keputusan yang dicatat pada SRS.
+**Input:** pelanggan, item menu, kuantitas, diskon efektif per item, opsi pajak, dan pilihan kas saat pembayaran. **Output:** invoice, pembayaran, mutasi kas, dan kwitansi terpisah. **Alur:** pratinjau → terbitkan → konfirmasi pembayaran penuh → server menyimpan pembayaran dan kwitansi serta menambah kas secara atomik. Transaksi tunai menjalankan penerbitan dan pembayaran dalam satu aksi. **Acceptance criteria:** invoice belum dibayar tidak menambah kas. Konfirmasi ulang tidak menambah kas kedua kali. Pajak memakai nilai setelah diskon. Stok berkurang sekali saat terbit. Pembatalan sebelum pembayaran dan penyerahan mengembalikan stok sekali. Pembayaran tidak mengurangi stok lagi dan invoice lunas tidak dapat dibatalkan.
 
 ## F-07 — Analisis HPP dan simulasi harga
 

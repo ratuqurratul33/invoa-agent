@@ -40,3 +40,7 @@
 - Audit log bersifat append-only untuk aktivitas penting.
 - CORS hanya dibuka untuk origin yang disetujui pada environment terkait.
 
+## Identitas dan replay v1
+
+Setelah verifikasi Clerk, cari user lewat `clerk_user_id = sub`, jangan gunakan email sebagai kunci akun. Server menentukan profil dari relasi yang sah dan memeriksa izin sebelum menampilkan data atau hasil replay. Jangan terima password Clerk atau percaya `profile_id` dari body. Uji isolasi profil, perubahan email, klik serentak dan retry sesuai [API](api-requirements.md). Alur penyediaan akun pertama dan jumlah usaha per akun masih terbuka.
+

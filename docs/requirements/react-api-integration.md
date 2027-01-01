@@ -46,3 +46,9 @@ React menampilkan pesan ramah pengguna berdasarkan `errors[].code`, tetapi menyi
 
 Implementasi frontend mengikuti token dari `MOBILE-DESIGN-SYSTEM-AND-PROMPTS-INVOA.md`: Royal Cobalt, Deep Indigo, Sky Cyan, Warm Mustard Gold, typography Plus Jakarta Sans, tap target minimum 44px, dan validasi mobile 390×844 serta 360×800.
 
+## Transisi ke kontrak v1
+
+- Salma dan Raka perlu mengganti pengambilan seluruh halaman di `readInvoices()` dengan permintaan per halaman berisi `page`, `limit`, `status` dan `q` sesuai kebutuhan. Reset ke halaman 1 saat filter berubah. Pakai `total_items` dan `total_pages` dari server setelah normalisasi. Terima hasil kosong dan hilangkan batas Zod 100 halaman saat transisi. Jangan memotong hasil dua kali. Periksa pemakai lain dari daftar invoice agar ringkasan tetap lengkap.
+- Pisahkan simpan draft dari terbit langsung. Jangan mengirim aksi simpan draft ke POST penerbitan. Hubungkan penerbitan draft, cash-sale dan penambahan menu ke [matrix](endpoint-matrix.md). Form tambah menu saat ini memakai store lokal. Pastikan ID menu dan versi bahan/menu sampai ke aksi approval yang sesuai.
+- Gunakan satu UUID per aksi mutasi, simpan bersama payload sampai hasil pasti dan gunakan ulang saat retry. Muat ulang saldo, stok dan invoice setelah sukses.
+

@@ -56,7 +56,7 @@ Aplikasi **100%** berarti seluruh fungsi rilis lomba yang ditetapkan di PRD dan 
 
 - [ ] Catat repo kode, branch utama, URL preview dan akun GitHub tiap PIC. Cek tiap anggota bisa membuka repo dan membuat PR.
 - [ ] Tetapkan satu skenario demo dan satu dataset pembanding. Sepakati nominal, satuan dasar, aturan pembulatan dan kondisi awal kas/stok.
-- [ ] Putuskan kapan stok berkurang pada invoice bersama Raka. Catat hubungan dengan pembatalan dan buat satu uji untuk membuktikan stok berkurang sekali.
+- [ ] Ratu dan Raka menguji stok berkurang sekali saat terbit, tetap saat pembayaran, dan kembali sekali saat pembatalan yang diizinkan.
 - [ ] Kunci kontrak antarmodul di bawah. Simpan minimal satu contoh respons sukses dan satu respons gagal agar Salma dan Rizkia bisa mulai sebelum backend siap.
 - [ ] Beri tiap kartu satu PIC, reviewer, tanggal target, dependensi, dan link PR atau bukti uji. PIC memecah kartu terlalu besar menjadi hasil yang bisa diverifikasi sendiri.
 
@@ -145,7 +145,7 @@ Gunakan satu seed yang disepakati. Contoh pembanding awal untuk divalidasi tim a
 
 **PIC** Ratu · **Target** 23 Des 2026 (WIB)
 
-Kunci skenario Mochi Hipud. Prioritaskan kontrak Mitra dan penambahan pelanggan dari invoice serta pencatatan kas internal. Catat sumber kalkulator dan website menu, serta data sintetis yang diperlukan. Sepakati payload tool, draft, persetujuan dan respons error bersama Rizkia, Raka dan Salma. Catat dependensi dan pemilik keputusan waktu pengurangan stok invoice.
+Kunci skenario Mochi Hipud. Prioritaskan kontrak Mitra dan penambahan pelanggan dari invoice serta pencatatan kas internal. Catat sumber kalkulator dan website menu, serta data sintetis yang diperlukan. Sepakati payload tool, draft, persetujuan dan respons error bersama Rizkia, Raka dan Salma. Gunakan keputusan stok di SRS.
 
 - [ ] Semua PIC dapat mulai dari contoh payload yang sama.
 
@@ -262,4 +262,13 @@ Buat poster 1080×1350 memakai tampilan rilis aplikasi dan QR ke preview tanpa l
 Rakit proposal maks. 10 halaman isi dengan daftar pustaka IEEE, surat orisinalitas, README final, dan video demo 90 detik–3 menit satu take. Cek registrasi sebelum 4 Januari pukul 23.59 WIB dan siapkan submission sebelum 6 Januari pukul 23.59 WIB.
 
 - [ ] Seluruh tautan, QR, repo publik, live app, proposal, poster, surat dan video sudah diperiksa.
+
+## Tindak lanjut kontrak v1 setelah PR #29 dan #27
+
+Acuan tim ada di [matrix](../docs/requirements/endpoint-matrix.md) dan [kontrak API](../docs/requirements/api-requirements.md). Tautkan issue, PR dan bukti uji pada kartu terkait.
+
+- [ ] Ratu (PM/BE) menetapkan penyimpanan draft manual, bukti penyerahan, login pertama dan jumlah usaha per akun. Implementasikan Axum 0.8, transaksi dan replay. Uji rollback penjualan tunai serta pembayaran serentak.
+- [ ] Salma (FE) memisahkan aksi invoice dan kedua approval HPP, menyambungkan form menu serta menguji pagination server bersama Raka.
+- [ ] Raka (data) memeriksa migration Clerk dan replay bersama Kia, versi harga serta dampak perubahan bahan lintas menu. Konfirmasi pembulatan HPP dan rekomendasi harga komersial ke kelipatan Rp500 dengan contoh uji.
+- [ ] Kia (Rizkia, keamanan dan AI) menguji isolasi profil, JWT, replay lintas profil dan draft kedaluwarsa. Pastikan revisi atau batal tidak mengubah kas maupun stok dan approval versi usang ditolak.
 

@@ -39,13 +39,40 @@ Error:
 }
 ```
 
+## Kontrak v1 untuk implementasi
+
+[Matrix](endpoint-matrix.md) merangkum rute. Dokumen ini menetapkan payload dan perilaku. Daftar ini mencakup target v1, termasuk fitur yang belum terhubung di React.
+
+### Identitas dan retry
+
+Kirim `Authorization: Bearer <clerk-jwt>` untuk semua endpoint terlindungi. Semua POST dan PATCH yang mengubah data wajib menyertakan `Idempotency-Key`. FE membuat satu UUID per aksi, mengunci klik ganda, dan memakai kembali key serta payload asli ketika respons hilang. Server memeriksa izin sebelum replay. Dalam cakupan `(profile_id, operasi, idempotency_key)`, bandingkan target dan isi request. Permintaan identik mengembalikan hasil tersimpan, perbedaan menghasilkan HTTP 409 `DUPLICATE_REQUEST`. Serialisasi request bersamaan agar hanya satu yang menulis.
+
+PATCH partners, ingredients, campaigns, menus dan menus/recipe membawa `id` di body. Untuk resep, gunakan ID menu. Contoh nonaktifkan menu tanpa menghapus riwayat dengan `PATCH /api/v1/menus` dan `{"id":"menu_001","active":false}`. Profil dan settings mengikuti sesi.
+
+### Invoice dan kas
+
+- `POST /invoices` menerbitkan langsung sebagai `unpaid`. Untuk draft yang sudah punya ID, gunakan `POST /invoices/{id}/issue`. Keduanya mengurangi stok sekali tanpa menambah kas. Jangan panggil keduanya untuk penjualan yang sama. Penyimpanan draft manual dari FE masih perlu kesepakatan payload.
+- `POST /invoices/{id}/payment` hanya untuk pembayaran penuh invoice `unpaid` setelah uang diterima. Tambah kas dan buat kwitansi sekali, ubah status ke `paid` tanpa mengurangi stok lagi.
+- `POST /invoices/cash-sale` wajib membawa `customer_id`, `cash_account_id`, `payment_method` (tunai `TUNAI`) dan `items` tidak kosong seperti contoh invoice. Diskon opsional mengikuti `discount_rp` per unit pada item, pajak opsional melalui `tax`. Jalankan helper penerbitan dan pembayaran dalam satu transaksi DB. Simpan invoice, kurangi stok, catat payment dan mutasi kas, terbitkan kwitansi dan hasilkan status `paid`. Rollback seluruhnya bila satu langkah gagal.
+- `POST /invoices/{id}/cancel` mengubah `draft` tanpa mutasi atau `unpaid` sebelum penyerahan dengan pengembalian stok sekali menjadi `cancelled`. Tolak pembatalan `paid` dan pembatalan ulang dengan key baru. Tampilan status berturut-turut untuk `draft/unpaid/paid/cancelled` adalah Draft, Belum Dibayar, Lunas, Dibatalkan.
+- `GET /api/v1/invoices?page=1&limit=10` menerima filter `status` dan pencarian `q`. Filter sebelum pagination, urut terbaru dengan ID sebagai pemecah seri. Default halaman 1 dan limit 10. Tolak parameter non-integer, page < 1 atau limit di luar 1–100 dengan `VALIDATION_ERROR`. Contoh isi `data` saat kosong adalah `{"items":[],"page":1,"limit":10,"total_items":0,"total_pages":0}`. Batas 100 berlaku pada ukuran halaman.
+
+### Approval HPP
+
+Gunakan `POST /api/v1/menus/{id}/hpp-approval` dengan dua varian terpisah. Validasi izin, hubungan bahan dengan menu, dan versi objek yang disetujui sebelum menulis. Versi berbeda menghasilkan `STALE_DATA` tanpa mutasi.
+
+- `{"approval_type":"base_price","ingredient_id":"ing_001","expected_version":2}` menyetujui harga beli yang ditinjau pada versi bahan tersebut. Berlaku untuk seluruh menu pemakai bahan dalam profil yang sama. Harga jual tetap.
+- `{"approval_type":"selling_price","selling_price_rp":20000,"expected_version":2}` mengubah harga jual menu yang dituju saja. Riwayat invoice tetap untuk kedua aksi.
+
+Gunakan satuan dasar `g`, `ml`, `pcs`, rupiah integer untuk nominal transaksi dan presisi tetap untuk biaya per satuan serta persentase. Konfirmasi pembulatan akhir bersama Raka sebelum membakukan hasil.
+
 ## Contoh schema request dan response
 
 Contoh berikut menjadi pola umum. Endpoint lain mengikuti struktur yang sama tanpa perlu menyalin format ini satu per satu.
 
 ### Contoh membuat invoice
 
-`POST /api/v1/invoices`
+`POST /api/v1/invoices` dengan kedua header wajib di bawah.
 
 Request:
 
@@ -73,13 +100,13 @@ Response:
   "success": true,
   "data": {
     "invoice_id": "inv_2026_014",
-    "status": "DRAFT",
+    "status": "unpaid",
     "subtotal_rp": 150000,
     "discount_rp": 20000,
     "tax_rp": 14300,
     "total_rp": 144300
   },
-  "message": "Draft invoice berhasil dibuat",
+  "message": "Invoice berhasil diterbitkan",
   "request_id": "req_invoice_001"
 }
 ```
@@ -112,7 +139,7 @@ Response:
   "success": true,
   "data": {
     "invoice_id": "inv_2026_014",
-    "status": "LUNAS",
+    "status": "paid",
     "payment_id": "pay_2026_014",
     "receipt_id": "kw_2026_014",
     "cash_movement_id": "cash_move_2026_014",
@@ -216,18 +243,21 @@ POST /api/agent/drafts/{id}/approve
 | Cash | GET | `/api/v1/cash-accounts/{id}/movements` | Ledger kas |
 | Invoice | GET/POST | `/api/v1/invoices` | S39–S46 |
 | Invoice | GET | `/api/v1/invoices/{id}` | Detail invoice dan PDF |
+| Invoice | POST | `/api/v1/invoices/{id}/issue` | Terbitkan draft tersimpan |
+| Invoice | POST | `/api/v1/invoices/cash-sale` | Penjualan tunai atomik |
 | Invoice | POST | `/api/v1/invoices/{id}/payment` | Pembayaran penuh |
 | Invoice | POST | `/api/v1/invoices/{id}/cancel` | Pembatalan invoice |
 | Invoice | GET | `/api/v1/invoices/{id}/pdf` | Preview/download invoice PDF |
 | Receipt | GET | `/api/v1/receipts/{id}/pdf` | Preview/download kwitansi PDF |
-| Mitra/Customer | GET/POST/PATCH | `/api/v1/partners?role=customer` | S13–S18, pelanggan |
-| Supplier | GET/POST/PATCH | `/api/v1/partners?role=supplier` | Tempat/organisasi sumber pengeluaran |
+| Mitra dan supplier | GET | `/api/v1/partners` | Filter `?role=customer` atau `?role=supplier`, keduanya mencakup `both` |
+| Mitra dan supplier | POST/PATCH | `/api/v1/partners` | Role di body saat membuat, ID di body saat PATCH |
 | Ingredient | GET/POST/PATCH | `/api/v1/ingredients` | S19–S24, bahan dan stok |
 | Ingredient | GET | `/api/v1/ingredients/{id}/price-history` | Riwayat harga |
 | Purchase | POST | `/api/v1/purchases` | Pembelian bahan |
 | Expense | GET/POST | `/api/v1/expenses` | Pengeluaran operasional |
-| Menu/HPP | GET | `/api/v1/menus` | S25–S31, katalog menu |
+| Menu/HPP | GET/POST/PATCH | `/api/v1/menus` | S25–S31, katalog menu |
 | Menu/HPP | GET | `/api/v1/menus/{id}` | Detail menu dan resep |
+| Resep | PATCH | `/api/v1/menus/recipe` | ID menu di body |
 | HPP | POST | `/api/v1/menus/{id}/hpp-approval` | Persetujuan HPP dasar |
 | Campaign | GET/POST/PATCH | `/api/v1/campaigns` | S47–S50, campaign/diskon |
 | Tax | GET/PATCH | `/api/v1/settings/tax` | Pajak opsional |
@@ -259,8 +289,8 @@ Clerk mengelola login, session, logout, dan refresh token. Backend Rust tidak me
 
 ## Aturan transaksi penting
 
-1. Pembayaran penuh invoice harus atomik: payment, cash movement, status `LUNAS`, dan receipt dibuat dalam satu transaksi database.
-2. `Idempotency-Key` wajib digunakan untuk pembayaran, pembelian, approval HPP, dan konfirmasi import.
+1. Pembayaran penuh invoice harus atomik: payment, cash movement, status `paid`, dan receipt dibuat dalam satu transaksi database.
+2. `Idempotency-Key` wajib digunakan untuk semua mutasi, termasuk PATCH, konfirmasi dan aksi Agent.
 3. Pembatalan draft tidak boleh menghasilkan mutasi kas atau stok.
 4. Invoice historis tidak boleh berubah ketika harga jual atau HPP aktif berubah.
 5. Persetujuan AI/OCR/CSV selalu dimulai dari draft dan tidak mengubah data sebelum konfirmasi pengguna.
