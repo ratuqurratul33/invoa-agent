@@ -70,6 +70,15 @@ test("migrations, read-only verification, demo reset and replay index", async (t
     );
     assert.equal(result.rowCount, 1);
   });
+  await t.test("verify detects a missing confirmation index without rebuilding it", async () => {
+    await db.query("ALTER INDEX idx_audit_confirmation_replay RENAME TO hidden_replay");
+    try {
+      await assert.rejects(cli("verify"), /idx_audit_confirmation_replay/);
+    } finally {
+      await db.query("ALTER INDEX hidden_replay RENAME TO idx_audit_confirmation_replay");
+    }
+    await cli("verify");
+  });
   await t.test("seed and reset both require the designated demo owner", async () => {
     await db.query("UPDATE users SET is_demo=false WHERE id='user_owner_mochi'");
     await assert.rejects(cli("seed"));

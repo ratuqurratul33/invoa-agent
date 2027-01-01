@@ -1,3 +1,4 @@
+import { scan } from "../data/imports";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, FileSpreadsheet, FileText, Plus, ScanLine, Sparkles, Upload } from "lucide-react";
 import { useApp } from "../data/demoStore";
@@ -7,15 +8,21 @@ import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/u
 import { CsvImportModal } from "../components/CsvImportModal";
 
 export function ExpensesPage() {
-  const { uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
+  const { profile,remote,uiMode, setUiMode, cashAccounts, partners, ingredients, expenses, recordExpense } = useApp();
   const [csvOpen, setCsvOpen] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [manualOpen, setManualOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
 
-  // Manual form (synced dynamically to active items — QA-02 fix)
+  const [receiptNumber, setReceiptNumber] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState(todayIso);
+  const [scanResult, setScanResult] = useState<Awaited<ReturnType<typeof scan>>>();
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState("");
+  // Manual form
   const [kind, setKind] = useState<"purchase" | "operational">("purchase");
   const [title, setTitle] = useState("");
-  const [accountId, setAccountId] = useState(() => cashAccounts[0]?.id ?? "");
+  const [accountId, setAccountId] = useState(() => cashAccounts.find(a => a.active)?.id ?? "");
   const [supplierId, setSupplierId] = useState("");
   const [ingredientId, setIngredientId] = useState("");
   const [qtyKg, setQtyKg] = useState("10");
@@ -78,12 +85,14 @@ export function ExpensesPage() {
   const suppliers = partners.filter((p) => (p.role === "supplier" || p.role === "both") && p.active);
 
   useEffect(() => {
+    if (remote) return;
     if (cashAccounts.length > 0 && !cashAccounts.some((a) => a.id === accountId)) {
       setAccountId(cashAccounts[0].id);
     }
   }, [cashAccounts, accountId]);
 
   useEffect(() => {
+    if (remote) return;
     if (ingredients.length > 0 && !ingredients.some((i) => i.id === ingredientId)) {
       setIngredientId(ingredients[0].id);
     } else if (ingredients.length === 0 && ingredientId) {
@@ -92,6 +101,7 @@ export function ExpensesPage() {
   }, [ingredients, ingredientId]);
 
   useEffect(() => {
+    if (remote) return;
     if (suppliers.length > 0 && !suppliers.some((s) => s.id === supplierId)) {
       setSupplierId(suppliers[0].id);
     } else if (suppliers.length === 0 && supplierId) {
@@ -99,6 +109,7 @@ export function ExpensesPage() {
     }
   }, [suppliers, supplierId]);
 
+  const unit = ingredients.find(i => i.id === ingredientId)?.baseUnit;
   const ocrCash = cashAccounts.find((a) => a.id === ocrAccountId) ?? cashAccounts[0];
   const ocrGula = ingredients.find((i) => i.id === "ing_gula") ?? ingredients[0];
   const ocrQtyBase = Math.round((Number(ocrQtyKg) || 0) * 1000);
@@ -191,11 +202,14 @@ export function ExpensesPage() {
     revokePreviewUrl();
     setCameraError("");
     setOcrLoaded(false);
+    setScanResult(undefined);
+    setScanError("");
     setOcrOpen(false);
   }
 
   async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setSaveError("");
     const res = await recordExpense({
       kind,
       title:
@@ -205,16 +219,17 @@ export function ExpensesPage() {
           : "Biaya Operasional"),
       amountRp: Number(amountRp) || 0,
       accountId,
-      date: todayIso(),
+      date: remote && kind === "purchase" ? purchaseDate : todayIso(),
+      receiptNumber: remote && kind === "purchase" ? receiptNumber.trim() || undefined : undefined,
       supplierId: kind === "purchase" ? supplierId : undefined,
       ingredientId: kind === "purchase" ? ingredientId : undefined,
-      qtyBase: kind === "purchase" ? Math.round((Number(qtyKg) || 0) * 1000) : undefined,
+      qtyBase: kind === "purchase" ? Number(qtyKg) * (unit === "pcs" ? 1 : 1000) : undefined,
       source: "MANUAL",
     });
     if (res.ok) {
       setManualOpen(false);
       setTitle("");
-    }
+    } else if (remote) setSaveError(res.message);
   }
 
   async function handleOcrConfirm() {
@@ -254,7 +269,16 @@ export function ExpensesPage() {
               <ScanLine className="h-4 w-4 text-cobalt dark:text-skyGlow" />
               Scan OCR Bon
             </button>
-            <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => setManualOpen(true)}>
+            <button type="button" className="invoa-btn invoa-btn-primary" onClick={() => {
+              if (remote) {
+                setPurchaseDate(todayIso());
+                setReceiptNumber("");
+                setTitle("");
+                setQtyKg("");
+                setAmountRp("");
+              }
+              setSaveError(""); setManualOpen(true);
+            }}>
               <Plus className="h-4 w-4" />
               Catat Pengeluaran
             </button>
@@ -311,7 +335,7 @@ export function ExpensesPage() {
 
       {/* Manual Expense / Purchase Modal */}
       <Modal open={manualOpen} onClose={() => setManualOpen(false)} title="Catat Pengeluaran / Pembelian">
-        <form onSubmit={handleManualSubmit} className="space-y-3.5">
+        <form onChange={() => setSaveError("")} onSubmit={handleManualSubmit} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-2">
             {(["purchase", "operational"] as const).map((k) => (
               <button
@@ -340,12 +364,23 @@ export function ExpensesPage() {
             />
           </label>
 
+          {remote && kind === "purchase" && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>Nomor bon
+                <input className="invoa-input" value={receiptNumber} onChange={e => setReceiptNumber(e.target.value)} />
+              </label>
+              <label>Tanggal pembelian
+                <input className="invoa-input" type="date" required value={purchaseDate} onChange={e => setPurchaseDate(e.target.value)} />
+              </label>
+            </div>
+          )}
           {kind === "purchase" && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold">Bahan</span>
-                <select value={ingredientId} onChange={(e) => setIngredientId(e.target.value)} className="invoa-input">
-                  {ingredients.map((i) => (
+                <select required value={ingredientId} onChange={(e) => {setIngredientId(e.target.value); if(remote)setQtyKg("");}} className="invoa-input">
+                  <option value="">Pilih bahan</option>
+                  {ingredients.filter(i => i.active).map((i) => (
                     <option key={i.id} value={i.id}>
                       {i.name} ({i.baseUnit})
                     </option>
@@ -353,8 +388,9 @@ export function ExpensesPage() {
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1 block text-xs font-semibold">Pemasok (Mitra)</span>
+                <span className="mb-1 block text-xs font-semibold">Supplier</span>
                 <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="invoa-input">
+                  <option value="">Pilih supplier</option>
                   {suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -368,8 +404,8 @@ export function ExpensesPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             {kind === "purchase" && (
               <label className="block">
-                <span className="mb-1 block text-xs font-semibold">Jumlah (kg / l / ×1000 unit)</span>
-                <input type="number" min={0.1} step="any" value={qtyKg} onChange={(e) => setQtyKg(e.target.value)} className="invoa-input tabular-nums" />
+                <span className="mb-1 block text-xs font-semibold">Jumlah ({unit === "pcs" ? "pcs" : unit === "ml" ? "l" : "kg"})</span>
+                <input type="number" required min={unit === "pcs" ? 1 : 0.001} step={unit === "pcs" ? 1 : 0.001} value={qtyKg} onChange={(e) => setQtyKg(e.target.value)} className="invoa-input tabular-nums" />
               </label>
             )}
             <label className="block">
@@ -380,8 +416,9 @@ export function ExpensesPage() {
 
           <label className="block">
             <span className="mb-1 block text-xs font-semibold">Sumber Kas</span>
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="invoa-input">
-              {cashAccounts.map((a) => (
+            <select required value={accountId} onChange={(e) => setAccountId(e.target.value)} className="invoa-input">
+              {remote && <option value="">Pilih sumber kas</option>}
+              {cashAccounts.filter(a => !remote || a.active).map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({formatRupiah(a.balanceRp)})
                 </option>
@@ -391,6 +428,7 @@ export function ExpensesPage() {
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setManualOpen(false)}>Batal</button>
+            {saveError && <p role="alert">{saveError}</p>}
             <button type="submit" className="invoa-btn invoa-btn-primary">Simpan Pengeluaran</button>
           </div>
         </form>
@@ -405,6 +443,41 @@ export function ExpensesPage() {
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
+          {remote?<section className="space-y-4">
+            <label className="block">Foto bon hingga 5 MiB
+              <input className="invoa-input" disabled={scanning} type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
+                const file=e.target.files?.[0];if(!file)return;
+                e.target.value="";setScanning(true);setScanResult(undefined);setScanError("");
+                try{setScanResult(await scan(remote.api,file,profile.id))}
+                catch(err){setScanError(err instanceof Error?err.message:"Bon gagal dibaca.")}
+                finally{setScanning(false)}
+              }}/>
+            </label>
+            {scanning&&<p role="status">Membaca bon...</p>}
+            {scanError&&<p role="alert">{scanError}</p>}
+            {scanResult&&<div className="space-y-2">
+              <strong>{scanResult.ingredient_name??"Bahan belum dikenali"} ({scanResult.quantity_scaled/1000} {scanResult.unit})</strong>
+              <p>{scanResult.supplier_name} {scanResult.receipt_number}</p>
+              <p>{formatRupiah(scanResult.total_price_rp)}</p>
+              <p>{[...scanResult.warnings,...scanResult.uncertain_fields].join(" ")}</p>
+              {scanResult.needs_correction && <p role="alert">Ada data bon yang perlu dikoreksi.</p>}
+              <p>Pratinjau saja. Periksa dan lengkapi pembelian secara manual sebelum menyimpan.</p>
+              <button className="invoa-btn invoa-btn-primary" onClick={()=>{
+                setKind("purchase");setAmountRp(String(scanResult.total_price_rp));
+                const item = ingredients.find(i => i.active && i.id === scanResult.ingredient_id && i.baseUnit === scanResult.base_unit);
+                const scaled = scanResult.quantity_base_scaled;
+                setTitle(scanResult.ingredient_name ?? "");
+                setReceiptNumber(scanResult.receipt_number ?? "");
+                setPurchaseDate(scanResult.receipt_date ?? "");
+                setSupplierId(suppliers.find(s => s.id === scanResult.supplier_id)?.id ?? "");
+                setIngredientId(item?.id ?? "");
+                setAccountId(cashAccounts.find(a => a.active && a.id === scanResult.cash_account_id)?.id ?? "");
+                setQtyKg(item && scaled > 0 ? String(scaled / (item.baseUnit === "pcs" ? 1000 : 1000000)) : "");
+                setScanResult(undefined);
+                setOcrOpen(false);setSaveError(""); setManualOpen(true);
+              }}>Lengkapi di formulir</button>
+            </div>}
+          </section>: <>
           {/* Hidden native camera & file inputs */}
           <input
             ref={cameraFileRef}
@@ -604,6 +677,7 @@ export function ExpensesPage() {
               </div>
             </div>
           )}
+          </>}
         </div>
       </Modal>
 

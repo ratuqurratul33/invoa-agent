@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { AppShell } from "../layouts/AppShell";
 import { AppContext, useApp } from "./demoStore";
-import { connect, segment, type Backend } from "./backend";
+import { connect, expenseError, segment, type Backend } from "./backend";
 import { loadSnapshot, type Snapshot } from "./snapshot";
 import { ApiFailure } from "../../../modules/frontend-integration/src/api";
 
@@ -90,7 +90,10 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
       </main>
     );
   const s = snapshot;
-  async function save(action: () => Promise<Record<string, unknown>>) {
+  async function save(
+    action: () => Promise<Record<string, unknown>>,
+    expense?: { amountRp: number; accountId: string },
+  ) {
     if (busy) return { ok: false, message: "Permintaan sedang diproses." };
     setBusy(true);
     try {
@@ -100,7 +103,13 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
       return { ok: true, message: "Tersimpan", result };
     } catch (e) {
       const message =
-        e instanceof ApiFailure ? e.message : "Periksa status transaksi sebelum mencoba kembali.";
+        (expense &&
+          expenseError(
+            e,
+            expense.amountRp,
+            s.cashAccounts.find((a) => a.id === expense.accountId)?.balanceRp,
+          )) ??
+        (e instanceof ApiFailure ? e.message : "Periksa status transaksi sebelum mencoba kembali.");
       if (mounted.current) ui.notify("error", message);
       return { ok: false, message };
     } finally {
@@ -126,18 +135,20 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         uiMode: "normal",
         remote: { api, refresh, busy, dashboard: s.dashboard },
         recordExpense: (x) =>
-          save(() =>
-            api.write(x.kind === "purchase" ? "purchases" : "expenses", {
-              title: x.title,
-              amount_rp: x.amountRp,
-              cash_account_id: x.accountId,
-              date: x.date,
-              supplier_id: x.supplierId,
-              ingredient_id: x.ingredientId,
-              qty_base: x.qtyBase,
-              receipt_number: x.receiptNumber,
-              source: x.source,
-            }),
+          save(
+            () =>
+              api.write(x.kind === "purchase" ? "purchases" : "expenses", {
+                title: x.title,
+                amount_rp: x.amountRp,
+                cash_account_id: x.accountId,
+                date: x.date,
+                supplier_id: x.supplierId,
+                ingredient_id: x.ingredientId,
+                qty_base: x.qtyBase,
+                receipt_number: x.receiptNumber,
+                source: x.source,
+              }),
+            x,
           ),
         createInvoice: (x) =>
           save(() =>

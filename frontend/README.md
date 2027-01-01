@@ -88,6 +88,18 @@ npm run dev
 
 ## Catatan Serah Terima Backend
 
-- Hubungkan `demoStore.tsx` dan `mockClient` di `VoaAgentDrawer.tsx` ke `createApi()`, `createDataStore()`, serta token Clerk menggunakan `VITE_API_BASE_URL`.
-- Integrasikan endpoint parser OCR kamera serta ekstraksi berkas PDF/DOC/Excel dan unduhan PDF Invoice/Kwitansi melalui `api.pdf`.
-- Merge pembaruan `origin/fix/agent-security-followup` (`658880e`) dan `origin/main` PR #22 (`3bd212d`) saat proses integrasi penuh.
+`src/data/Workspace.tsx` menyediakan sesi Clerk dan aksi halaman. Klien bersama di `modules/frontend-integration/src` menangani token, batas waktu dan galat. Lihat [matriks endpoint](../docs/requirements/endpoint-matrix.md) dan [contoh API](../docs/requirements/api-requirements.md).
+
+- `snapshot.ts` memeriksa kecocokan `session.profile_id` dan `profile.id` sebelum membaca data usaha. Backend tetap harus memeriksa akses setiap permintaan. `snapshot.ts` menerima `partners.role` (`customer`, `supplier`, `both`) dengan deduplikasi ID lintas kueri `?role=customer` dan `?role=supplier`, dan `modules/frontend-integration/src/api.ts` memetakan seluruh 15 kode error minimum dari `docs/requirements/api-requirements.md`. Adapter mengasumsikan `{success:true,data:...}`, daftar lengkap berupa array atau `data.items`, dan nama field snake_case. Skema Zod mencatat asumsi untuk respons yang belum memiliki contoh. Satu respons wajib yang tidak valid menghentikan pemuatan ruang kerja.
+- Untuk invoice, frontend juga menerima `data.items` bersama `data.page` dan `data.total_pages` mulai dari 1. Ini asumsi sementara sampai tim API menetapkan format. Halaman berikutnya diminta lewat `?page=2` dan seterusnya. Batas 100 halaman API mencegah pengambilan tanpa batas. Nomor halaman keliru, ID ganda atau total halaman berubah akan menghentikan pemuatan. UI memfilter seluruh hasil sebelum membaginya per 10 invoice.
+- `backend.ts` menahan klik ganda. Setelah respons hilang, permintaan berbeda untuk metode dan rute yang sama ditahan hingga permintaan awal terselesaikan. Rute lain dan batch CSV lain tetap dapat diproses. Bila respons transaksi hilang, cek status di server sebelum mencoba lagi. Permintaan yang sama memakai ulang kunci dan waktu asli selama koneksi halaman masih aktif. Muat ulang tab menghapus riwayat percobaan. Server harus menerapkan idempotensi.
+- `hpp.ts` mengharapkan laporan HPP Rust pada `data` detail menu. `imports.ts` mengirim ID batch dan versi setelah konfirmasi CSV. Hasil OCR perlu diperiksa dan dilengkapi melalui pembelian manual.
+- Mode API mendukung pembuatan draf invoice, pembayaran penuh dan pembatalan. Unduhan kwitansi membutuhkan `receipt_id`. Penerbitan invoice, tunai langsung, konfirmasi khusus OCR, mutasi stok dan riwayat harga belum terhubung. Cocokkan semua skema dengan backend saat endpoint tersedia.
+
+## Sumber komponen dan data demo
+
+| Sumber | Branch & Commit | File yang Dipakai |
+|---|---|---|
+| **Rizkia (PR #17)** | `feat/agent-security-panel` @ `6fbff5d` | `ApprovalPanel.tsx/.css`, `types.ts`, `csvMapper.ts`, `guard.ts` (termasuk tolak BiDi pre-normalize), `pii.ts`, `tools.ts`, `mochi-hipud.seed.json`, `tools.json` (panggilan API agen memakai `src/data/agent.ts` lewat `modules/frontend-integration/src/api.ts`) |
+| **Raka (PR #18)** | `feat/db-seed-neon` @ `98a1b3b` | `comparison-dataset.json`, 5 fixture CSV (`public/fixtures/csv/*.csv`), `bon-gula-10kg.svg`, `bon-gula-10kg.expected.json` |
+| **Raka (PR #20)** | `feat/ocr-csv-importer` @ `a3eb8ef` | `ocr-csv-contract.json` (aturan `BR-15` & `impact.cash_by_account`) |

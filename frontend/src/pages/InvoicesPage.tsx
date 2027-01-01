@@ -62,7 +62,12 @@ export function InvoicesPage() {
   const [newPartnerPhone, setNewPartnerPhone] = useState("");
 
   const customers = partners.filter((p) => (p.role === "customer" || p.role === "both") && p.active);
+  const [page, setPage] = useState(1);
   const filtered = invoices.filter((i) => statusFilter === "all" || i.status === statusFilter);
+  const pageSize = 10;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const current = Math.min(page, pages);
+  const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
 
   // Keep customerId & payAccountId synced to first valid option (QA-01 fix)
   useEffect(() => {
@@ -167,7 +172,7 @@ export function InvoicesPage() {
           <FilterPills
             ariaLabel="Filter status invoice"
             value={statusFilter}
-            onChange={setStatusFilter}
+            onChange={(status) => { setStatusFilter(status); setPage(1); }}
             items={(["all", "draft", "unpaid", "paid", "cancelled"] as const).map((s) => ({
               id: s,
               label: s === "all" ? "Semua" : STATUS_BADGE[s].label,
@@ -207,7 +212,7 @@ export function InvoicesPage() {
               }
             />
           ) : (
-            filtered.map((inv) => {
+            visible.map((inv) => {
             const st = STATUS_BADGE[inv.status];
             return (
               <div key={inv.id} className="invoa-card p-4 sm:p-5 hover:border-cobalt/35">
@@ -289,6 +294,15 @@ export function InvoicesPage() {
             })
           )}
         </div>
+        {pages > 1 && (
+          <nav aria-label="Halaman invoice" className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button className="invoa-btn invoa-btn-secondary" disabled={current === 1}
+              onClick={() => setPage(current - 1)}>Sebelumnya</button>
+            <span aria-live="polite">{current} dari {pages}</span>
+            <button className="invoa-btn invoa-btn-secondary" disabled={current === pages}
+              onClick={() => setPage(current + 1)}>Berikutnya</button>
+          </nav>
+        )}
       </StateGate>
 
       {/* Create Invoice Modal */}
