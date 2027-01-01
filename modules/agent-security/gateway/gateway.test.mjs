@@ -105,3 +105,7 @@ test("local Frontier via Worker",{skip:process.env.LIVE_FRONTIER!=="1"},async t=
     console.log(name,Date.now()-start,"ms");
   }
 });
+test("temporary tunnel fails closed without a valid deadline", async t=>{
+  const post=setup(t,{...router,NINE_ROUTER_BASE:"https://temporary.trycloudflare.com",TUNNEL_UNTIL:"1"},ok);
+  assert.equal((await post()).status,503);
+});

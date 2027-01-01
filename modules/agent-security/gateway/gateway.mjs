@@ -21,6 +21,8 @@ function provider(env) {
   if (env.PROVIDER === "9router" && env.NINE_ROUTER_BASE && env.NINE_ROUTER_KEY) {
     const base = URL.canParse(env.NINE_ROUTER_BASE) && new URL(env.NINE_ROUTER_BASE);
     if (!base || base.protocol !== "https:" || base.origin !== env.NINE_ROUTER_BASE) return null;
+    if (base.hostname.endsWith(".trycloudflare.com") &&
+        !(Number(env.TUNNEL_UNTIL) > Date.now())) return null;
     return { endpoint: base.origin + "/v1/chat/completions", key: env.NINE_ROUTER_KEY,
       options: {model:"frontier", max_tokens:512} };
   }

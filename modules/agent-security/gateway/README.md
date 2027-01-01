@@ -61,3 +61,15 @@ secara bawaan, termasuk kegagalan upstream. Maksimum 32 KiB per input dan
 Worker hanya meneruskan pesan dan pasangan tool yang dikenali ke provider
 yang dipilih server (store=false khusus OpenAI). Rust menyamarkan data sebelum pengiriman,
 memeriksa tool dan meminta konfirmasi. Hindari data pribadi di teks bebas.
+
+## Uji pribadi via Quick Tunnel
+
+Jalankan node tunnel.mjs dari folder gateway dengan Wrangler terautentikasi
+dan cloudflared di PATH. Gunakan hanya deployment yang Anda kelola. Perintah
+ini mengganti NINE_ROUTER_BASE dan NINE_ROUTER_KEY Worker dengan alamat
+sementara dan token perantara acak. Tidak mengirim kunci lokal 9Router.
+Proses berhenti setelah 30 menit. Jangan jalankan pada gateway tim yang aktif.
+Worker menolak domain trycloudflare.com bila TUNNEL_UNTIL (Unix milidetik)
+kosong atau kedaluwarsa. ENABLED harus diaktifkan terpisah saat deploy uji.
+Gunakan konfigurasi default saat deploy ulang untuk menonaktifkan akses.
+Jangan bagikan kunci backend atau URL perantara kepada penguji.
