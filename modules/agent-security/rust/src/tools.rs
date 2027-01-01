@@ -68,10 +68,7 @@ fn validate_object(obj: &Map<String, Value>, schema: &Value) -> Result<(), ApiEr
         }
     }
     let props = schema.get("properties").and_then(Value::as_object);
-    let deny_extra = schema
-        .get("additionalProperties")
-        .and_then(Value::as_bool)
-        == Some(false);
+    let deny_extra = schema.get("additionalProperties").and_then(Value::as_bool) == Some(false);
     for (k, v) in obj {
         let Some(prop_schema) = props.and_then(|p| p.get(k)) else {
             if deny_extra {
@@ -92,7 +89,9 @@ fn is_valid_iso_date(s: &str) -> bool {
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;
     }
-    let digits_ok = [0, 1, 2, 3, 5, 6, 8, 9].iter().all(|&i| b[i].is_ascii_digit());
+    let digits_ok = [0, 1, 2, 3, 5, 6, 8, 9]
+        .iter()
+        .all(|&i| b[i].is_ascii_digit());
     if !digits_ok {
         return false;
     }
@@ -295,8 +294,8 @@ mod tests {
     #[test]
     fn validates_purchase_and_rejects_extra_or_negative_fields() {
         let reg = ToolRegistry::load().unwrap();
-        assert!(reg
-            .validate_call(
+        assert!(
+            reg.validate_call(
                 "prepare_purchase_draft",
                 &json!({
                     "ingredient_id": "ing_gula",
@@ -305,11 +304,12 @@ mod tests {
                     "total_price_rp": 175000
                 })
             )
-            .is_ok());
+            .is_ok()
+        );
 
         // Reject injected owner/profile_id (tenant spoofing)
-        assert!(reg
-            .validate_call(
+        assert!(
+            reg.validate_call(
                 "prepare_purchase_draft",
                 &json!({
                     "ingredient_id": "ing_gula",
@@ -319,11 +319,12 @@ mod tests {
                     "profile_id": "other_shop"
                 })
             )
-            .is_err());
+            .is_err()
+        );
 
         // Reject non-positive amount
-        assert!(reg
-            .validate_call(
+        assert!(
+            reg.validate_call(
                 "prepare_purchase_draft",
                 &json!({
                     "ingredient_id": "ing_gula",
@@ -332,11 +333,12 @@ mod tests {
                     "total_price_rp": 0
                 })
             )
-            .is_err());
+            .is_err()
+        );
 
         // Validate ISO date pattern and real calendar dates
-        assert!(reg
-            .validate_call(
+        assert!(
+            reg.validate_call(
                 "prepare_purchase_draft",
                 &json!({
                     "ingredient_id": "ing_gula",
@@ -346,9 +348,15 @@ mod tests {
                     "transaction_date": "2026-12-26"
                 })
             )
-            .is_ok());
+            .is_ok()
+        );
 
-        for bad_date in ["26-12-2026", "2026-02-30", "2026-13-01", "2026-12-26T00:00:00Z"] {
+        for bad_date in [
+            "26-12-2026",
+            "2026-02-30",
+            "2026-13-01",
+            "2026-12-26T00:00:00Z",
+        ] {
             assert!(
                 reg.validate_call(
                     "prepare_purchase_draft",
@@ -365,8 +373,8 @@ mod tests {
             );
         }
 
-        assert!(reg
-            .validate_call(
+        assert!(
+            reg.validate_call(
                 "prepare_invoice_draft",
                 &json!({
                     "customer_id": "partner_cust_sari",
@@ -374,6 +382,7 @@ mod tests {
                     "items": [{ "menu_id": "menu_mochi_original", "qty": 2 }]
                 })
             )
-            .is_ok());
+            .is_ok()
+        );
     }
 }

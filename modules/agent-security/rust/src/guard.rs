@@ -188,8 +188,7 @@ fn has_keyword(slice: &str, keywords: &[&str]) -> bool {
         lower.match_indices(kw).any(|(pos, _)| {
             let before_ok = pos == 0 || !is_word_byte(lower.as_bytes()[pos - 1]);
             let after_pos = pos + kw.len();
-            let after_ok =
-                after_pos == lower.len() || !is_word_byte(lower.as_bytes()[after_pos]);
+            let after_ok = after_pos == lower.len() || !is_word_byte(lower.as_bytes()[after_pos]);
             before_ok && after_ok
         })
     })
@@ -197,13 +196,41 @@ fn has_keyword(slice: &str, keywords: &[&str]) -> bool {
 
 fn has_bank_account(text: &str) -> bool {
     const NON_ACCOUNT_CTX: &[&str] = &[
-        "resi", "jne", "j&t", "jnt", "sicepat", "anteraja", "pos", "tiki", "sku", "barcode",
-        "ean", "upc", "kode barang",
+        "resi",
+        "jne",
+        "j&t",
+        "jnt",
+        "sicepat",
+        "anteraja",
+        "pos",
+        "tiki",
+        "sku",
+        "barcode",
+        "ean",
+        "upc",
+        "kode barang",
     ];
     const ACCOUNT_CTX: &[&str] = &[
-        "rek", "rekening", "no rek", "no. rek", "norek", "bca", "bri", "bni", "mandiri", "bsi",
-        "cimb", "permata", "danamon", "seabank", "jago", "jenius", "tf", "transfer",
-        "virtual account", "va",
+        "rek",
+        "rekening",
+        "no rek",
+        "no. rek",
+        "norek",
+        "bca",
+        "bri",
+        "bni",
+        "mandiri",
+        "bsi",
+        "cimb",
+        "permata",
+        "danamon",
+        "seabank",
+        "jago",
+        "jenius",
+        "tf",
+        "transfer",
+        "virtual account",
+        "va",
     ];
     const BANK_NAMES: &[&str] = &[
         "bca", "bri", "bni", "mandiri", "bsi", "cimb", "permata", "danamon", "seabank", "jago",
@@ -243,7 +270,14 @@ fn has_bank_account(text: &str) -> bool {
 /// (e.g. `"beli gula 10 kg Rp175.000 tanggal 2026-12-26"`) remain allowed.
 pub fn ensure_no_sensitive_cloud_data(text: &str) -> Result<(), ApiError> {
     let lower = text.to_lowercase();
-    let blocked_words = ["password", "kata sandi", "otp", "api_key", "secret", "bearer "];
+    let blocked_words = [
+        "password",
+        "kata sandi",
+        "otp",
+        "api_key",
+        "secret",
+        "bearer ",
+    ];
     let has_secret = blocked_words.iter().any(|w| lower.contains(w));
     if has_secret
         || has_email(text)
@@ -329,7 +363,10 @@ mod tests {
     fn rejects_bidi_and_control_spoofing() {
         assert!(validate_prompt("Rp\u{202E}000.05").is_err());
         assert!(validate_prompt("halo\0dunia").is_err());
-        assert_eq!(validate_prompt("  beli gula 10 kg  ").unwrap(), "beli gula 10 kg");
+        assert_eq!(
+            validate_prompt("  beli gula 10 kg  ").unwrap(),
+            "beli gula 10 kg"
+        );
     }
 
     #[test]
@@ -338,7 +375,10 @@ mod tests {
             ensure_no_sensitive_cloud_data("beli gula 10 kg Rp175.000 tanggal 2026-12-26").is_ok()
         );
         assert!(
-            ensure_no_sensitive_cloud_data("invoice INV-103 10 box Rp200.000 jatuh tempo 2026-12-31").is_ok()
+            ensure_no_sensitive_cloud_data(
+                "invoice INV-103 10 box Rp200.000 jatuh tempo 2026-12-31"
+            )
+            .is_ok()
         );
         assert!(ensure_no_sensitive_cloud_data("resi JNE 123456789012").is_ok());
     }
@@ -363,13 +403,19 @@ mod tests {
         let rl = RateLimiter::new(2, Duration::from_secs(10));
         let start = Instant::now();
         assert!(rl.check_at("user_1", start).is_ok());
-        assert!(rl.check_at("user_1", start + Duration::from_secs(1)).is_ok());
+        assert!(
+            rl.check_at("user_1", start + Duration::from_secs(1))
+                .is_ok()
+        );
         assert_eq!(
             rl.check_at("user_1", start + Duration::from_secs(2))
                 .unwrap_err()
                 .code,
             ErrorCode::RateLimited
         );
-        assert!(rl.check_at("user_1", start + Duration::from_secs(11)).is_ok());
+        assert!(
+            rl.check_at("user_1", start + Duration::from_secs(11))
+                .is_ok()
+        );
     }
 }
