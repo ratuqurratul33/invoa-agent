@@ -101,3 +101,48 @@ fn end_to_end_mochi_hipud_purchase_simulation_and_json_contract() {
         "half_away_from_zero"
     );
 }
+
+#[test]
+fn only_recommendations_round_up_to_the_next_commercial_step() {
+    let mut request = MenuHppRequest {
+        menu_id: "sample".into(),
+        menu_name: "Sample".into(),
+        selling_price_rp: 5_000,
+        packaging_cost_rp: 0,
+        direct_other_cost_rp: 0,
+        campaign_discount_rp: None,
+        ingredients: vec![IngredientCostInput {
+            id: "ingredient".into(),
+            name: "Ingredient".into(),
+            base_unit: BaseUnit::G,
+            base_unit_price_rp: 1000.4999,
+            base_price_effective_at: None,
+            latest_purchase_price_rp: None,
+        }],
+        components: vec![RecipeComponentInput {
+            id: "batch".into(),
+            name: "Batch".into(),
+            batch_portions: 1.0,
+            portions_per_menu: 1.0,
+            lines: vec![RecipeLineInput {
+                ingredient_id: "ingredient".into(),
+                qty: 1.0,
+                unit: Unit::G,
+            }],
+        }],
+        simulation: SimulationOptions {
+            target_food_cost_pct: Some(40.0),
+            ..Default::default()
+        },
+    };
+    for (price, cost, target, commercial) in
+        [(1000.4999, 1000, 2500, 2500), (1000.5000, 1001, 2503, 3000)]
+    {
+        request.ingredients[0].base_unit_price_rp = price;
+        let report = calculate_menu_hpp(&request).unwrap();
+        let rec = report.price_recommendations.unwrap();
+        assert_eq!(report.active.hpp_per_portion_rp, cost);
+        assert_eq!(rec.theoretical_price_for_food_cost_rp, Some(target));
+        assert_eq!(rec.rounded_price_500_for_food_cost_rp, Some(commercial));
+    }
+}

@@ -102,6 +102,35 @@ test("migrations, read-only verification, demo reset and replay index", async (t
   await db.query(
     "INSERT INTO business_profiles(id,owner_user_id,name) VALUES ('other_profile','other','Another profile')",
   );
+  await t.test("concurrent writes replay only for identical profile, operation, target and payload", async () => {
+    const second = new pg.Client({ connectionString: url.href });
+    await second.connect();
+    const profile = "profile_mochi_hipud_demo";
+    const key = randomUUID();
+    const begin = (client, target = "item", payload = { a: 1, b: 2 }, scope = profile, op = "edit") =>
+      client.query("SELECT * FROM claim_api_request($1,$2,$3,$4,$5)", [scope, op, key, target, payload]);
+    try {
+      await db.query("BEGIN");
+      assert.equal((await begin(db)).rowCount, 0);
+      await second.query("BEGIN");
+      const waiting = begin(second, "item", { b: 2, a: 1 });
+      await db.query("SELECT complete_api_request($1,$2,$3,200,$4)", [profile, "edit", key, { id: "saved" }]);
+      await db.query("COMMIT");
+      assert.deepEqual((await waiting).rows, [{ response_status: 200, response_body: { id: "saved" } }]);
+      await second.query("COMMIT");
+      await assert.rejects(begin(db, "changed"), /DUPLICATE_REQUEST/);
+      await assert.rejects(begin(db, "item", { a: 0 }), /DUPLICATE_REQUEST/);
+      for (const [scope, op] of [["other_profile", "edit"], [profile, "create"]]) {
+        await db.query("BEGIN");
+        assert.equal((await begin(db, "item", {}, scope, op)).rowCount, 0);
+        await db.query("ROLLBACK");
+      }
+      await assert.rejects(begin(db, "item", {}, profile, "orphan"), /INCOMPLETE_REQUEST/);
+    } finally {
+      await db.query("ROLLBACK");
+      await second.end();
+    }
+  });
   await cli("reset", ["--confirm-reset", target]);
   assert.deepEqual((await db.query("SELECT id FROM business_profiles")).rows, [
     { id: "other_profile" },
