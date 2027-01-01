@@ -30,7 +30,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         tracing::warn!("DATABASE_URL kosong, hanya health check lokal");
     }
-    let app = routes::router(config.origins, state::AppState { pool });
+    let verifier = config.verifier()?;
+    let app = routes::router(config.origins, state::AppState { pool, verifier });
 
     let address = SocketAddr::from(([0, 0, 0, 0], config.server_port));
     let listener = tokio::net::TcpListener::bind(address).await?;
