@@ -12,7 +12,7 @@ Modul terisolasi dan siap integrasi untuk memenuhi tugas **Rizkia (`luminariadev
 | Pemetaan CSV berbantuan AI + fallback kamus lokal (5 dataset: `customer`, `material`, `recipe`, `invoice`, `expense`) | `web/src/lib/csvMapper.ts` | **Raka** |
 | Panel persetujuan React/TypeScript (HITL: Simpan / Ubah / Batal, klarifikasi ambigu, loading, expired, error) | `web/src/components/ApprovalPanel.tsx`, `web/src/components/ApprovalPanel.css`, `web/src/lib/agentClient.ts` | **Raka** (pasang), **Salma** (review mobile 360px) |
 | Guard input client-side & redaksi PII (UU PDP No. 27/2022) | `web/src/lib/guard.ts`, `web/src/lib/pii.ts` | **Raka**, **Ratu** |
-| Pengujian otomatis & CI workflow | `tests/module.test.mjs`, `rust/src/*` (`#[cfg(test)]`), `.github/workflows/ci.yml` | Seluruh tim |
+| Pengujian otomatis & CI workflow | `tests/module.test.mjs`, `rust/src/*` (`#[cfg(test)]`), `.github/workflows/agent-security.yml` di root repo | Seluruh tim |
 
 ## Menjalankan Pengujian Lokal
 
@@ -30,5 +30,5 @@ node --test ../tests/module.test.mjs ../tests/csv.test.mjs
 
 ## Konvensi & Catatan Integrasi
 - **Invoice CSV multi-item:** Kunci duplikat memakai `invoice:<Nomor>:<Item>` sehingga satu nomor invoice dengan beberapa item berbeda tidak ditandai duplikat, sedangkan baris `(Nomor, Item)` yang sama tetap terdeteksi duplikat.
-- **Autentikasi & versi crate:** `rust/src/auth.rs` memakai Clerk RS256 JWT; mohon konfirmasi bersama `@ratuqurratul33` bila backend utama memakai JWT custom. Sebelum dipindah ke `backend/`, selaraskan juga `edition = "2021"` dan `axum = "0.7"` mengikuti `backend/Cargo.toml` pada `main`.
+- **Autentikasi:** `auth::Session` hanya berisi identitas Clerk terverifikasi. Backend membentuk `auth::ProfileScope` dari hasil `users.clerk_user_id = sub` sebelum mengakses data. Modul memakai Axum 0.8, sama dengan `backend/`.
 - **Dokumen spesifikasi:** `product-specs/KANBAN-INVOA.md` (terbaru) memakai studi kasus **Mochi Hipud** dengan **8 menu** (termasuk **Mitra**). Issue #7 masih menyebut *Kedai Kopi Senja* / 7 menu; modul ini mengikuti versi **Mochi Hipud**.

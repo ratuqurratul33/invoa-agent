@@ -10,12 +10,12 @@ Dokumen ini merangkum rekomendasi praktis agar repo bersama **INVOA** cepat, ama
 - **Indeks PostgreSQL wajib:** Indeks komposit `(profile_id, created_at DESC)` pada `invoices`, `cash_ledger`, dan `audit_logs` serta `(profile_id, name)` pada `partners` dan `ingredients`.
 
 ## 2. CI/CD & GitHub Actions
-File `.github/workflows/ci.yml` sudah disediakan sebagai template untuk repo kode bersama:
-- **Job `rust-check`:** `cargo clippy --all-targets -- -D warnings`, `cargo test`, dan verifikasi kompilasi.
-- **Job `web-check`:** Menjalankan unit test guard/PII/tools/agentClient di Node 22/24.
+File `.github/workflows/agent-security.yml` di root repo menjalankan pemeriksaan ini:
+- **Job `rust`:** `cargo fmt`, `cargo clippy --all-targets -- -D warnings` dan `cargo test` untuk modul ini, serta clippy dan test untuk `backend/`.
+- **Job `web`:** Typecheck dan unit test guard/PII/tools/agentClient di Node 24.
 - **Rekomendasi tambahan (opsional):**
   - Tambahkan `cargo-audit` / `dependabot.yml` untuk memantau CVE dependency Rust & npm.
-  - Pasang branch protection pada `main` agar setiap PR wajib lulus `rust-check` dan `web-check` sebelum merge.
+  - Pasang branch protection pada `main` agar setiap PR wajib lulus `rust` dan `web` sebelum merge.
 
 ## 3. Pengujian Keamanan Lanjutan (Strix & Ancalagon)
 - **Ancalagon (`Project Security Raksa/ancalagon`, Go 1.24+):** Cocok dipakai secara lokal untuk validasi regresi keamanan HTTP/L7 dan mengeluarkan laporan `SARIF 2.1.0` setelah API Rust milik Ratu dan preview URL aktif di loopback/sandbox.
