@@ -13,6 +13,7 @@ const messages = {
   UNAUTHENTICATED: "Sesi berakhir. Silakan masuk kembali.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",
   AMBIGUOUS_ENTITY: "Data ambigu. Pilih item yang lebih spesifik.",
+  SERVICE_UNAVAILABLE: "Layanan sementara tidak tersedia. Coba lagi nanti.",
   NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
   INVALID_INPUT: "Periksa data yang dikirim.",
   INVALID_RESPONSE: "Respons server tidak sesuai. Periksa status transaksi.",
@@ -55,6 +56,8 @@ async function failure(response: Response) {
   if (response.status === 401) return new ApiFailure("UNAUTHENTICATED", requestId);
   if (response.status === 403) return new ApiFailure("FORBIDDEN_PROFILE", requestId);
   const code = body?.errors?.[0]?.code ?? body?.code;
+  if (response.status === 503 && code === "DATA_UNAVAILABLE")
+    return new ApiFailure("SERVICE_UNAVAILABLE", requestId);
   const normalized =
     typeof code === "string" && Object.hasOwn(messages, code)
       ? (code as keyof typeof messages)
