@@ -11,10 +11,10 @@ use crate::{
     },
     error::{ApiError, ErrorCode},
     guard::{RateLimiter, ensure_no_sensitive_cloud_data, validate_prompt},
-    store::StoreError,
+    store::{StoreError, valid_key},
 };
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row, types::Json};
+use sqlx::{PgConnection, PgPool, Row, types::Json};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -22,9 +22,17 @@ use std::{
 };
 
 const ACTION: &str = "prepare_purchase_draft";
+const CREATE: &str = "agent_draft.create";
 const DRAFT_MINUTES: i32 = 15;
 const IDLE: Duration = Duration::from_secs(30 * 60);
 const MAX_CONVERSATIONS: usize = 1_000;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Message<'a> {
+    pub prompt: &'a str,
+    pub idempotency_key: &'a str,
+    pub request_id: &'a str,
+}
 
 type Shared = Arc<tokio::sync::Mutex<Conversation>>;
 
@@ -49,16 +57,25 @@ impl<M: Model> Assistant<M> {
         &self,
         pool: &PgPool,
         scope: &ProfileScope,
-        prompt: &str,
-        request_id: &str,
+        message: Message<'_>,
     ) -> Result<Reply, StoreError> {
-        let prompt = validate_prompt(prompt)?;
+        let message = Message {
+            prompt: validate_prompt(message.prompt)?,
+            idempotency_key: valid_key(message.idempotency_key)?,
+            ..message
+        };
+        let prompt = message.prompt;
         ensure_no_sensitive_cloud_data(prompt)?;
         self.limiter.check(scope.user_id())?;
 
         let conversation = self.conversation(scope)?;
         // Messages of one owner are answered in order.
         let mut saved = conversation.lock().await;
+        // A retry of a stored draft needs no second model call. Dropping the transaction
+        // releases the key, because the draft is stored in its own short transaction.
+        if let Some(draft) = claim(&mut *pool.begin().await?, scope, &message).await? {
+            return Ok(Reply::Draft { draft });
+        }
         let catalog = load_catalog(pool, scope).await?;
         // A failed message leaves the context unchanged, so it can be sent again.
         let mut next = saved.clone();
@@ -71,7 +88,7 @@ impl<M: Model> Assistant<M> {
         let reply = match next.decide(choice, &catalog) {
             Plan::Reply(reply) => reply,
             Plan::Purchase(purchase) => Reply::Draft {
-                draft: Box::new(store_draft(pool, scope, &purchase, request_id).await?),
+                draft: store_draft(pool, scope, &purchase, &message).await?,
             },
         };
         *saved = next;
@@ -157,14 +174,35 @@ async fn load_catalog(pool: &PgPool, scope: &ProfileScope) -> Result<Catalog, St
     })
 }
 
+/// Returns the draft already stored for this key. The same key with other text is rejected.
+async fn claim(
+    db: &mut PgConnection,
+    scope: &ProfileScope,
+    message: &Message<'_>,
+) -> Result<Option<Box<DraftPlan>>, StoreError> {
+    let stored: Option<Json<Box<DraftPlan>>> = sqlx::query_scalar(
+        "SELECT response_body FROM claim_api_request($1, $2, $3, 'agent_plans', $4)",
+    )
+    .bind(scope.profile_id())
+    .bind(CREATE)
+    .bind(message.idempotency_key)
+    .bind(json!({ "prompt": message.prompt }))
+    .fetch_optional(db)
+    .await?;
+    Ok(stored.map(|draft| draft.0))
+}
+
 /// Computes the impact from balances read after the model answered, then stores the draft.
 async fn store_draft(
     pool: &PgPool,
     scope: &ProfileScope,
     purchase: &Purchase,
-    request_id: &str,
-) -> Result<DraftPlan, StoreError> {
+    message: &Message<'_>,
+) -> Result<Box<DraftPlan>, StoreError> {
     let mut tx = pool.begin().await?;
+    if let Some(draft) = claim(&mut tx, scope, message).await? {
+        return Ok(draft);
+    }
     let row = sqlx::query(
         "SELECT c.balance_rp, i.stock_base::bigint AS stock,
                 (i.base_unit_price_rp * 10000)::bigint AS price, i.base_unit,
@@ -243,19 +281,18 @@ async fn store_draft(
     sqlx::query(
         "INSERT INTO audit_logs (id, profile_id, actor_user_id, source_channel, action,
              entity_type, entity_id, plan_version, after_json, outcome, trace_id)
-         VALUES (gen_random_uuid()::text, $1, $2, 'ai', 'agent_draft.create', 'agent_plan', $3,
+         VALUES (gen_random_uuid()::text, $1, $2, 'ai', $6, 'agent_plan', $3,
              1, $4, 'success', $5)",
     )
     .bind(scope.profile_id())
     .bind(scope.user_id())
     .bind(&id)
     .bind(&payload)
-    .bind(request_id)
+    .bind(message.request_id)
+    .bind(CREATE)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
-
-    Ok(DraftPlan {
+    let draft = Box::new(DraftPlan {
         id,
         profile_id: scope.profile_id().into(),
         version: 1,
@@ -269,5 +306,14 @@ async fn store_draft(
         impact,
         steps,
         payload,
-    })
+    });
+    sqlx::query("SELECT complete_api_request($1, $2, $3, 200, $4)")
+        .bind(scope.profile_id())
+        .bind(CREATE)
+        .bind(message.idempotency_key)
+        .bind(Json(&draft))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(draft)
 }

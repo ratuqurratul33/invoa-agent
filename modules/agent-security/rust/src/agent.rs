@@ -37,6 +37,16 @@ pub trait Model: Send + Sync {
     ) -> impl Future<Output = Result<Value, ApiError>> + Send;
 }
 
+/// `None` means that no provider is configured. Complete purchase sentences still work.
+impl<M: Model> Model for Option<M> {
+    async fn chat(&self, messages: Vec<Value>, tools: Value) -> Result<Value, ApiError> {
+        match self {
+            Some(model) => model.chat(messages, tools).await,
+            None => Err(ApiError::model_unavailable()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
     pub id: String,

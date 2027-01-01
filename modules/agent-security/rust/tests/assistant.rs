@@ -2,7 +2,7 @@
 #![cfg(feature = "postgres")]
 use invoa_agent_security::{
     agent::{Model, Reply},
-    assistant::Assistant,
+    assistant::{Assistant, Message},
     auth::ProfileScope,
     draft::DraftPlan,
     error::{ApiError, ErrorCode},
@@ -10,7 +10,13 @@ use invoa_agent_security::{
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
-use std::{collections::VecDeque, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
+};
 
 mod common;
 
@@ -49,7 +55,24 @@ async fn send(
     scope: &ProfileScope,
     prompt: &str,
 ) -> Result<Reply, StoreError> {
-    assistant.respond(pool, scope, prompt, "req_test").await
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let key = format!("key{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    send_with(assistant, pool, scope, prompt, &key).await
+}
+
+async fn send_with(
+    assistant: &Assistant<&Script>,
+    pool: &PgPool,
+    scope: &ProfileScope,
+    prompt: &str,
+    idempotency_key: &str,
+) -> Result<Reply, StoreError> {
+    let message = Message {
+        prompt,
+        idempotency_key,
+        request_id: "req_test",
+    };
+    assistant.respond(pool, scope, message).await
 }
 
 fn draft(reply: Result<Reply, StoreError>) -> DraftPlan {
@@ -204,4 +227,39 @@ async fn failures_leave_no_draft_and_the_message_can_be_sent_again() {
         }
     }
     panic!("the rate limit never applied");
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn one_key_stores_one_draft() {
+    let pool = common::database().await;
+    let before = totals(&pool).await;
+    let model = script([all(), all()]);
+    let prompt = "beli gula 10 kg 175rb tunai";
+    // Two instances share no memory, like two server processes.
+    let (a, b) = (Assistant::new(&model), Assistant::new(&model));
+    let owner = owner();
+    let (first, second) = tokio::join!(
+        send_with(&a, &pool, &owner, prompt, "same"),
+        send_with(&b, &pool, &owner, prompt, "same"),
+    );
+    let (first, second) = (draft(first), draft(second));
+    assert_eq!(first.id, second.id);
+    assert_eq!(first.impact.cash_after_rp, second.impact.cash_after_rp);
+
+    let calls = model.1.lock().unwrap().len();
+    assert_eq!(
+        draft(send_with(&a, &pool, &owner, prompt, " same ").await).id,
+        first.id
+    );
+    assert_eq!(
+        code(send_with(&a, &pool, &owner, "beli gula 1 kg 15rb tunai", "same").await),
+        ErrorCode::DuplicateRequest
+    );
+    assert_eq!(
+        model.1.lock().unwrap().len(),
+        calls,
+        "a replay must not call the model"
+    );
+    assert_eq!(totals(&pool).await.2, before.2 + 1);
 }

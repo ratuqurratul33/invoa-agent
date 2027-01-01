@@ -1,5 +1,5 @@
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use std::{env, fs};
+use std::{env, fs, path::Path};
 
 /// A migrated and seeded database with a second, empty profile.
 pub async fn database() -> PgPool {
@@ -19,13 +19,18 @@ pub async fn database() -> PgPool {
         .connect(&format!("{}/{name}", url.rsplit_once('/').unwrap().0))
         .await
         .unwrap();
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data-hpp");
-    let mut files: Vec<_> = fs::read_dir(format!("{dir}/migrations"))
+    // Also used by the backend tests, which sit at another depth.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|p| p.join("modules/data-hpp"))
+        .find(|p| p.is_dir())
+        .unwrap();
+    let mut files: Vec<_> = fs::read_dir(dir.join("migrations"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .collect();
     files.sort();
-    files.push(format!("{dir}/seed/0001_mochi_hipud_seed.sql").into());
+    files.push(dir.join("seed/0001_mochi_hipud_seed.sql"));
     for file in files {
         sqlx::raw_sql(&fs::read_to_string(&file).unwrap())
             .execute(&pool)

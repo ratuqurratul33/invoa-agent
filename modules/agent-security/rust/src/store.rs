@@ -120,16 +120,24 @@ pub struct Revision<'a> {
     pub lifetime_minutes: i32,
 }
 
+pub(crate) fn valid_key(raw: &str) -> Result<&str, ApiError> {
+    let key = raw.trim();
+    if key.is_empty() || key.len() > 256 {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "Idempotency-Key tidak valid.",
+        ));
+    }
+    Ok(key)
+}
+
 pub async fn begin(
     pool: &PgPool,
     scope: &ProfileScope,
     operation: Operation<'_>,
     request: Request<'_>,
 ) -> Result<Decision, StoreError> {
-    let key = request.idempotency_key.trim();
-    if key.is_empty() || key.len() > 256 {
-        return Err(ApiError::new(ErrorCode::InvalidInput, "Idempotency-Key tidak valid.").into());
-    }
+    let key = valid_key(request.idempotency_key)?;
     let mut tx = pool.begin().await?;
 
     // Permission comes first, so a replay never leaks another profile's result.

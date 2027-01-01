@@ -59,6 +59,14 @@ Seluruh endpoint di bawah ini wajib berada di balik middleware sesi Rust (`Autho
 }
 ```
 
+Backend membungkus respons dengan envelope v1. Isi `data` ditandai oleh `kind`:
+
+- `{"kind": "draft", "draft": { ... }}` dengan bentuk draft di atas
+- `{"kind": "clarify", "question": "...", "candidates": [{"id", "label", "meta"}]}`
+- `{"kind": "answer", "answer": "...", "sources": ["ingredients"]}`
+
+`active_hpp_rp`, `simulated_hpp_rp` dan persentase food cost belum diisi oleh endpoint ini.
+
 ## 2. Revisi Draft (`Ubah`)
 `POST /api/agent/drafts/:id/revise`
 

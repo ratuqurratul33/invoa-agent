@@ -28,7 +28,8 @@ impl fmt::Debug for ChatCompletions {
 impl ChatCompletions {
     /// Reads `AGENT_LLM_BASE_URL`, `AGENT_LLM_MODEL` and the optional `AGENT_LLM_API_KEY`,
     /// `AGENT_LLM_REASONING_EFFORT` and `AGENT_LLM_TIMEOUT_SECONDS`.
-    pub fn from_env() -> Result<Self, String> {
+    /// Returns `None` when neither the address nor the model is set.
+    pub fn from_env() -> Result<Option<Self>, String> {
         let read = |name: &str| {
             env::var(name)
                 .ok()
@@ -36,6 +37,9 @@ impl ChatCompletions {
                 .filter(|v| !v.is_empty())
         };
         let require = |name: &str| read(name).ok_or_else(|| format!("{name} belum diisi"));
+        if read("AGENT_LLM_BASE_URL").is_none() && read("AGENT_LLM_MODEL").is_none() {
+            return Ok(None);
+        }
         let seconds = match read("AGENT_LLM_TIMEOUT_SECONDS") {
             Some(text) => text
                 .parse()
@@ -51,6 +55,7 @@ impl ChatCompletions {
             read("AGENT_LLM_REASONING_EFFORT"),
             Duration::from_secs(seconds),
         )
+        .map(Some)
     }
 
     /// `base_url` ends before `/chat/completions`, for example `https://api.openai.com/v1`.

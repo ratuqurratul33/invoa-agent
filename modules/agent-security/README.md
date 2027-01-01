@@ -57,4 +57,6 @@ Alur satu pesan (`assistant::Assistant::respond`, fitur `postgres`):
 
 Jika model gagal, kalimat pembelian yang lengkap tetap dibaca secara lokal. Kalimat lain menerima `AI_UNAVAILABLE` agar UI menawarkan form manual.
 
-**Batasan:** baru pembelian satu bahan dan cek stok. Kata biasa yang bukan nama tersimpan tetap terkirim ke penyedia LLM. Tanggal selain hari ini dan kemarin memakai form manual. Endpoint `POST /api/agent/drafts` belum dipasang di `backend/`, dan pengujian memakai model tiruan.
+**Endpoint** `POST /api/agent/drafts` ada di `backend/src/agent.rs`. Body: `{"prompt": "...", "source": "AI"}` dengan JWT Clerk dan `Idempotency-Key`. Respons sukses memakai envelope v1 dan `data.kind` berisi `draft`, `clarify` atau `answer`, sesuai `AgentDraftResponse` di `web/src/types.ts`. Mengulang key yang sama mengembalikan draft yang sama. Tanpa `AGENT_LLM_*`, hanya kalimat pembelian lengkap yang terbaca. Route `revise`, `approve` dan `cancel` belum dipasang.
+
+**Batasan:** baru pembelian satu bahan dan cek stok. Kata biasa yang bukan nama tersimpan tetap terkirim ke penyedia LLM. Tanggal selain hari ini dan kemarin memakai form manual. Pengujian memakai model tiruan.
