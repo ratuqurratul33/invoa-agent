@@ -51,6 +51,11 @@ async fn postgres_catalogs() -> Result<(), sqlx::Error> {
     ))
     .execute(&mut *tx)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../../../modules/data-hpp/migrations/0005_ingredient_version.sql"
+    ))
+    .execute(&mut *tx)
+    .await?;
     sqlx::raw_sql(r#"
  INSERT INTO users(id,email,password_hash,display_name) VALUES ('u','test@example.invalid','test','Test');
  INSERT INTO business_profiles(id,owner_user_id,name) VALUES ('a','u','A'),('b','u','B');

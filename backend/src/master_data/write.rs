@@ -1,6 +1,6 @@
 use super::{
     input::{self, Change, Line},
-    sql, success, ResolvedProfile,
+    inventory, sql, success, ResolvedProfile,
 };
 use crate::{
     errors::{self, Failure},
@@ -22,7 +22,7 @@ pub(super) async fn handle(
     Extension(scope): Extension<ResolvedProfile>,
     Extension(session): Extension<Session>,
     Extension(key): Extension<String>,
-    (path, method): (MatchedPath, Method),
+    (path, method, params): (MatchedPath, Method, Option<axum::extract::Path<String>>),
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Value>, Failure> {
     let invalid = || {
@@ -36,7 +36,9 @@ pub(super) async fn handle(
     let Json(body) = body.map_err(|_| invalid())?;
     let resource = path.as_str().strip_prefix("/api/v1/").ok_or_else(invalid)?;
     let create = method == Method::POST;
-    let target = if create || resource == "profile" {
+    let target = if resource == inventory::APPROVAL {
+        params.as_ref().map(|v| v.0.as_str()).ok_or_else(invalid)?
+    } else if create || resource == "profile" {
         scope.profile_id()
     } else {
         body["id"]
@@ -52,7 +54,9 @@ pub(super) async fn handle(
             "DUPLICATE_REQUEST",
             "Kunci sudah dipakai untuk permintaan berbeda.",
         ),
-        Some("23505" | "23503" | "23514" | "22003" | "22P05" | "22P02") => invalid(),
+        Some("23505" | "23503" | "23514" | "22003" | "22P05" | "22P02" | "22007" | "22008") => {
+            invalid()
+        }
         _ if matches!(e, sqlx::Error::RowNotFound) => errors::failure(
             id,
             StatusCode::NOT_FOUND,
@@ -99,8 +103,35 @@ pub(super) async fn handle(
     .fetch_optional(&mut *tx)
     .await
     .map_err(db)?;
-    let data = if let Some(saved) = prior {
-        saved
+    if let Some(saved) = prior {
+        tx.commit().await.map_err(db)?;
+        return Ok(success(id, saved));
+    }
+    let result = if matches!(resource, inventory::APPROVAL | "purchases") {
+        let outcome = if resource == inventory::APPROVAL {
+            inventory::approve(&mut tx, &scope, target, &body).await
+        } else {
+            inventory::purchase(&mut tx, &scope, &body).await
+        }
+        .map_err(|e| match e {
+            inventory::Error::Sql(err) => db(err),
+            inventory::Error::Rejected(status, code, message) => {
+                errors::failure(id, status, code, message)
+            }
+        })?;
+        sqlx::query(sql::AUDIT)
+            .bind(p)
+            .bind(scope.user_id())
+            .bind(&op)
+            .bind(outcome.kind)
+            .bind(&outcome.entity)
+            .bind(outcome.before)
+            .bind(&outcome.data)
+            .bind(id.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        outcome.data
     } else {
         let change = input::parse(resource, create, body.clone()).ok_or_else(invalid)?;
         let item = if create {
@@ -129,19 +160,18 @@ pub(super) async fn handle(
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let result = json!({"id":item});
-        sqlx::query("SELECT complete_api_request($1,$2,$3,200,$4)")
-            .bind(p)
-            .bind(&op)
-            .bind(&key)
-            .bind(&result)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        result
+        json!({"id":item})
     };
+    sqlx::query("SELECT complete_api_request($1,$2,$3,200,$4)")
+        .bind(p)
+        .bind(&op)
+        .bind(&key)
+        .bind(&result)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
     tx.commit().await.map_err(db)?;
-    Ok(success(id, data))
+    Ok(success(id, result))
 }
 
 async fn apply(

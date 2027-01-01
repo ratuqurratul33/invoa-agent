@@ -21,14 +21,14 @@ SELECT row_to_json(item)::text FROM (
 const INGREDIENTS: &str = r#"
 SELECT row_to_json(item)::text FROM (
  SELECT id,name,category,base_unit,stock_base,minimum_base,base_unit_price_rp,
- latest_purchase_price_rp,is_active AS active
+ latest_purchase_price_rp,price_version,is_active AS active
  FROM ingredients WHERE profile_id=$1
 ) item ORDER BY item.name,item.id"#;
 
 // Preserve a simple batch for editing. Normalize multi-component menus to one portion.
 const MENUS: &str = r#"
 SELECT row_to_json(item)::text FROM (
- SELECT m.id,m.name,m.selling_price_rp,m.packaging_cost_rp,m.direct_other_cost_rp,
+ SELECT m.id,m.name,m.selling_price_rp,m.packaging_cost_rp,m.direct_other_cost_rp,m.price_version,
  m.is_available AS active,b.batch_portions,
  COALESCE((SELECT json_agg(line ORDER BY line.ingredient_id) FROM (
    SELECT l.ingredient_id,SUM(l.qty_base*c.portions_per_menu*b.batch_portions/r.batch_portions) AS qty_base

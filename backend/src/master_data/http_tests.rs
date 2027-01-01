@@ -220,6 +220,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         200,
     )
     .await;
+    inventory_flow(&pool, &a, &b, mid.as_str().unwrap(), &ingredient).await?;
     a.call("PATCH", "menus", "m", json!({"id":mid,"active":false}), 200)
         .await;
     let catalog = a.call("GET", "menus", "", Value::Null, 200).await;
@@ -257,5 +258,123 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     sqlx::query(&format!("DROP DATABASE {name}"))
         .execute(&admin)
         .await?;
+    Ok(())
+}
+
+async fn inventory_flow(
+    pool: &sqlx::PgPool,
+    a: &Client,
+    b: &Client,
+    menu: &str,
+    ingredient: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql("INSERT INTO cash_accounts(id,profile_id,name,balance_rp) VALUES ('kas','a','Kas',5000);
+ INSERT INTO ingredients(id,profile_id,name,base_unit,category,base_unit_price_rp,latest_purchase_price_rp)
+ VALUES ('z','a','Garam','g','Bahan',2,2),('zz','b','Asing','g','Bahan',2,2);").execute(pool).await?;
+    let path = format!("menus/{menu}");
+    let approve = format!("{path}/hpp-approval");
+    b.call("GET", &path, "", Value::Null, 404).await;
+    a.call(
+        "GET",
+        &format!("{path}?target_food_cost_pct=0"),
+        "",
+        Value::Null,
+        400,
+    )
+    .await;
+    let line = json!({"ingredient_id":ingredient,"qty_base":10,"total_price_rp":1000});
+    let purchase = json!({"cash_account_id":"kas","date":"2026-10-01","items":[line,{"ingredient_id":"z","qty_base":5,"total_price_rp":100}]});
+    let mut bad = purchase.clone();
+    bad["items"][1]["ingredient_id"] = json!("zz");
+    a.call("POST", "purchases", "p", bad, 404).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM purchases")
+            .fetch_one(pool)
+            .await?,
+        0
+    );
+    let (one, two) = tokio::join!(
+        a.call("POST", "purchases", "p", purchase.clone(), 200),
+        a.call("POST", "purchases", "p", purchase.clone(), 200)
+    );
+    assert_eq!(one["data"], two["data"]);
+    assert_eq!(one["data"]["balance_rp"], 3900);
+    assert_eq!(one["data"]["items"][0]["stock_base"], 110.0);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM stock_movements WHERE source_type='purchase'"
+        )
+        .fetch_one(pool)
+        .await?,
+        2
+    );
+    let mut large = purchase.clone();
+    large["items"][0]["total_price_rp"] = json!(10000);
+    assert_eq!(
+        a.call("POST", "purchases", "big", large, 409).await["errors"][0]["code"],
+        "INSUFFICIENT_CASH"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM cash_movements")
+            .fetch_one(pool)
+            .await?,
+        1
+    );
+    let report = a.call("GET", &path, "", Value::Null, 200).await;
+    let data = &report["data"];
+    assert_eq!(data["price_recommendations"]["target_food_cost_pct"], 40.0);
+    assert_eq!(data["ingredients"][0]["price_version"], 2);
+    assert_eq!(
+        data["active"]["ingredient_breakdown"][0]["used_unit_price_rp"],
+        1.2345
+    );
+    assert_eq!(
+        data["simulated"]["ingredient_breakdown"][0]["used_unit_price_rp"],
+        100.0
+    );
+    let base =
+        json!({"approval_type":"base_price","ingredient_id":ingredient,"expected_version":2});
+    let mut forged = base.clone();
+    forged["base_unit_price_rp"] = json!(1);
+    a.call("POST", &approve, "bad", forged, 400).await;
+    b.call("POST", &approve, "a", base.clone(), 404).await;
+    let mut unrelated = base.clone();
+    unrelated["ingredient_id"] = json!("z");
+    a.call("POST", &approve, "bad", unrelated, 404).await;
+    let approved = a.call("POST", &approve, "a", base.clone(), 200).await;
+    assert_eq!(approved["data"]["price_version"], 3);
+    assert_eq!(
+        approved["data"],
+        a.call("POST", &approve, "a", base.clone(), 200).await["data"]
+    );
+    assert_eq!(
+        a.call("POST", &approve, "stale", base, 409).await["errors"][0]["code"],
+        "STALE_DATA"
+    );
+    let selling =
+        json!({"approval_type":"selling_price","selling_price_rp":4000,"expected_version":1});
+    a.call("POST", &approve, "sale", selling.clone(), 200).await;
+    a.call("POST", &approve, "old", selling, 409).await;
+    let after = a
+        .call(
+            "GET",
+            &format!("{path}?target_food_cost_pct=35"),
+            "",
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(after["data"]["active"]["selling_price_rp"], 4000);
+    assert_eq!(after["data"]["active"]["hpp_per_portion_rp"], 150);
+    assert_eq!(
+        after["data"]["price_recommendations"]["target_food_cost_pct"],
+        35.0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM menu_price_histories")
+            .fetch_one(pool)
+            .await?,
+        1
+    );
     Ok(())
 }
