@@ -43,3 +43,6 @@ Selaraskan Axum 0.7 di backend ke 0.8 pada branch implementasi agar kompatibel d
 
 Bagikan helper penerbitan serta pembayaran dengan cash-sale. Teruskan transaksi DB yang sama ke kedua helper, commit hanya di service terluar. Kunci status invoice dan stok terkait sebelum transisi agar dua key berbeda pun tidak menggandakan mutasi. Gunakan enum Serde bertag `approval_type` dengan field khusus per varian dan tolak field silang.
 
+## Invoice dan kwitansi v1
+
+Gunakan transaksi dan replay bersama. Serialisasi penomoran per profil, kunci invoice sebelum transisi, lalu panggil apply_invoice_stock dari migration 0006. Generate PDF di Rust setelah pemeriksaan profil. Uji dua pembayaran bersamaan dan rollback langsung lunas. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).

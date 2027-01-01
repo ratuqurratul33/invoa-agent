@@ -16,8 +16,10 @@ Acuan payload dan perilaku ada di [API requirements](api-requirements.md). Dafta
 | Cash | GET | `/api/v1/cash-accounts/{id}/movements` | Ledger kas |
 | Invoice | GET/POST | `/api/v1/invoices` | S39–S46 |
 | Invoice | GET | `/api/v1/invoices/{id}` | Detail invoice dan PDF |
+| Invoice | POST | `/api/v1/invoices/drafts` | Simpan draft manual tanpa mutasi |
+| Invoice | POST | `/api/v1/invoices/{id}/deliver` | Catat penyerahan dengan waktu server |
 | Invoice | POST | `/api/v1/invoices/{id}/issue` | Terbitkan draft tersimpan |
-| Invoice | POST | `/api/v1/invoices/cash-sale` | Penjualan tunai atomik |
+| Invoice | POST | `/api/v1/invoices/cash-sale` | Langsung lunas (tunai, transfer, e-wallet) |
 | Invoice | POST | `/api/v1/invoices/{id}/payment` | Pembayaran penuh |
 | Invoice | POST | `/api/v1/invoices/{id}/cancel` | Pembatalan invoice |
 | Invoice | GET | `/api/v1/invoices/{id}/pdf` | Preview/download invoice PDF |

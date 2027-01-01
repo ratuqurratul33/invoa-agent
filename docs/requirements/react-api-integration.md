@@ -52,3 +52,6 @@ Implementasi frontend mengikuti token dari `MOBILE-DESIGN-SYSTEM-AND-PROMPTS-INV
 - Pisahkan simpan draft dari terbit langsung. Jangan mengirim aksi simpan draft ke POST penerbitan. Hubungkan penerbitan draft, cash-sale dan penambahan menu ke [matrix](endpoint-matrix.md). Form tambah menu saat ini memakai store lokal. Pastikan ID menu dan versi bahan/menu sampai ke aksi approval yang sesuai.
 - Gunakan satu UUID per aksi mutasi, simpan bersama payload sampai hasil pasti dan gunakan ulang saat retry. Muat ulang saldo, stok dan invoice setelah sukses.
 
+## Invoice dan kwitansi v1
+
+Kirim issueNow=false ke POST /invoices/drafts, langsung lunas ke POST /invoices/cash-sale dan terbit langsung ke POST /invoices. Kirim price_version serta sumber diskon. Gunakan ID kwitansi untuk PDF. Unduh PDF dengan Bearer JWT tanpa token di URL. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).
