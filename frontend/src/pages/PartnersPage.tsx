@@ -160,7 +160,7 @@ export function PartnersPage() {
       role,
       name: name.trim(),
       phone: phone.trim(),
-      email: email.trim() || undefined,
+      email: email.trim() || (editing ? "" : undefined),
       city: city.trim() || undefined,
       address: address.trim() || undefined,
       note: note.trim() || undefined,

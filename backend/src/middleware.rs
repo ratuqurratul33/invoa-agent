@@ -34,7 +34,7 @@ pub async fn resolve_profile(
         .await
         .map_err(|error| match error {
             StoreError::Rejected(e) => errors::security(id, e),
-            StoreError::Database(_) => errors::pending(id),
+            StoreError::Database(e) => errors::database(id, e),
         })?;
     req.extensions_mut().insert(scope);
     Ok(next.run(req).await)
@@ -46,7 +46,11 @@ pub async fn require_key(
     next: Next,
 ) -> Result<Response, errors::Failure> {
     let mut keys = req.headers().get_all("idempotency-key").iter();
-    let key = keys.next().and_then(|v| v.to_str().ok()).map(str::trim);
+    let key = keys
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.contains(char::is_control))
+        .map(str::trim);
     let Some(key) = key.filter(|k| !k.is_empty() && k.len() <= 256 && keys.next().is_none()) else {
         return Err(errors::failure(
             id,
@@ -75,6 +79,7 @@ mod tests {
         for (keys, expected) in [
             (vec![], 400),
             (vec![" "], 400),
+            (vec!["ab\tcd"], 400),
             (vec!["a", "b"], 400),
             (vec!["a"], 204),
         ] {

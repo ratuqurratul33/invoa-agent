@@ -70,6 +70,14 @@ pub(in crate::master_data) async fn detail(
             "Target food cost harus 1 sampai 99 persen.",
         )
     };
+    if !super::super::input::safe(&menu) {
+        return Err(errors::failure(
+            id,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "ID menu tidak valid.",
+        ));
+    }
     let target = query
         .map_err(|_| bad())?
         .0
@@ -92,7 +100,7 @@ pub(in crate::master_data) async fn detail(
         .bind(menu)
         .fetch_optional(pool)
         .await
-        .map_err(|_| unavailable())?
+        .map_err(|e| errors::database(id, e))?
         .ok_or_else(|| {
             errors::failure(
                 id,

@@ -26,7 +26,9 @@ struct Item {
     total_price_rp: i64,
 }
 
-fn parse(body: &Value) -> Result<(Purchase, i64), Error> {
+// Only this module can pair validated lines with their computed total.
+pub(crate) struct ValidatedPurchase(Purchase, i64);
+pub(crate) fn parse(body: &Value) -> Result<ValidatedPurchase, Error> {
     // Normalize the current manual form to the same items[] contract. A client
     // cannot set a trusted OCR or Agent source, or mix both request shapes.
     let mut payload = body.clone();
@@ -100,7 +102,7 @@ fn parse(body: &Value) -> Result<(Purchase, i64), Error> {
     if request.amount_rp.is_some_and(|v| v != total) {
         return Err(invalid());
     }
-    Ok((request, total))
+    Ok(ValidatedPurchase(request, total))
 }
 
 // The caller owns the transaction, authorization, replay and audit. Never read the
@@ -108,13 +110,13 @@ fn parse(body: &Value) -> Result<(Purchase, i64), Error> {
 pub(crate) async fn record_purchase(
     c: &mut PgConnection,
     scope: &ResolvedProfile,
-    body: &Value,
+    ValidatedPurchase(req, total): ValidatedPurchase,
     source: &str,
 ) -> Result<Outcome, Error> {
     if !matches!(source, "manual" | "ocr" | "ai") {
         return Err(invalid());
     }
-    let (req, total) = parse(body)?;
+
     let p = scope.profile_id();
     let id = Uuid::new_v4().to_string();
     if let Some(supplier) = &req.supplier_id {
@@ -173,9 +175,9 @@ pub(crate) async fn record_purchase(
     }
     sqlx::query("UPDATE cash_accounts SET balance_rp=balance_rp-$3,updated_at=now() WHERE profile_id=$1 AND id=$2")
  .bind(p).bind(&req.cash_account_id).bind(total).execute(&mut *c).await?;
-    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id)
- VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'purchase',$4)")
- .bind(p).bind(&req.cash_account_id).bind(total).bind(&id).execute(c).await?;
+    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,source_channel)
+ VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'purchase',$4,$5)")
+ .bind(p).bind(&req.cash_account_id).bind(total).bind(&id).bind(source).execute(c).await?;
     Ok(Outcome {
         kind: "purchases",
         before: Some(json!({"balance_rp":balance})),

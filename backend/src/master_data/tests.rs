@@ -1,6 +1,6 @@
 use super::*;
 use axum::{body::Body, http::Request};
-use sqlx::Connection;
+use sqlx::PgPool;
 use tower::ServiceExt;
 
 #[tokio::test]
@@ -33,29 +33,10 @@ async fn reject_untrusted_profile_and_invalid_filters() {
 }
 
 #[tokio::test]
-#[ignore = "Requires an isolated local PostgreSQL instance via INVOA_TEST_PG_PORT"]
+#[ignore = "Requires an isolated local PostgreSQL instance via TEST_DB"]
 async fn postgres_catalogs() -> Result<(), sqlx::Error> {
-    let port = std::env::var("INVOA_TEST_PG_PORT")
-        .unwrap()
-        .parse::<u16>()
-        .unwrap();
-    let mut db =
-        sqlx::PgConnection::connect(&format!("postgres://invoa_test@127.0.0.1:{port}/postgres"))
-            .await?;
-    let mut tx = db.begin().await?;
-    sqlx::raw_sql("CREATE SCHEMA catalog_test; SET LOCAL search_path TO catalog_test;")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::raw_sql(include_str!(
-        "../../../modules/data-hpp/migrations/0001_initial_schema.sql"
-    ))
-    .execute(&mut *tx)
-    .await?;
-    sqlx::raw_sql(include_str!(
-        "../../../modules/data-hpp/migrations/0005_ingredient_version.sql"
-    ))
-    .execute(&mut *tx)
-    .await?;
+    let (admin, name, pool) = database().await?;
+    let mut tx = pool.begin().await?;
     sqlx::raw_sql(r#"
  INSERT INTO users(id,email,password_hash,display_name) VALUES ('u','test@example.invalid','test','Test');
  INSERT INTO business_profiles(id,owner_user_id,name) VALUES ('a','u','A'),('b','u','B');
@@ -94,9 +75,15 @@ async fn postgres_catalogs() -> Result<(), sqlx::Error> {
     let menu = repository::list(&mut tx, &a, Catalog::Menus, None).await?;
     assert_eq!(
         menu[0]["recipe"],
-        json!([{"ingredient_id":"i","qty_base":6.0}])
+        json!([{"ingredient_id":"i","qty_base":6}])
     );
-    tx.rollback().await
+    sqlx::query("UPDATE recipe_components SET batch_portions=3 WHERE id='s'")
+        .execute(&mut *tx)
+        .await?;
+    let menu = repository::list(&mut tx, &a, Catalog::Menus, None).await?;
+    assert_eq!(menu[0]["recipe"][0]["qty_base"], 5.667);
+    tx.rollback().await?;
+    cleanup(admin, name, pool).await
 }
 
 #[test]
@@ -106,7 +93,7 @@ fn validate_mutations_before_persisting() {
         (
             "partners",
             true,
-            json!({"name":"X","role":"both","email":"test@example.invalid"}),
+            json!({"name":"X","role":"both","email":"bad email"}),
         ),
         (
             "partners",
@@ -161,4 +148,77 @@ fn accepts_supported_catalog_fields() {
     ] {
         assert!(input::parse(path, create, payload).is_some(), "{path}");
     }
+}
+
+pub(super) fn test_options() -> sqlx::postgres::PgConnectOptions {
+    let url = std::env::var("TEST_DB").unwrap_or_else(|_| {
+        let port = std::env::var("INVOA_TEST_PG_PORT")
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        format!("postgres://invoa_test@127.0.0.1:{port}/postgres")
+    });
+    let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    assert!(
+        matches!(options.get_host(), "127.0.0.1" | "localhost" | "::1"),
+        "Only disposable local PostgreSQL is supported"
+    );
+    options
+}
+pub(super) async fn migrate(conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    let mut files: Vec<_> = std::fs::read_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../modules/data-hpp/migrations"
+    ))
+    .unwrap()
+    .map(|e| e.unwrap().path())
+    .filter(|p| p.extension().is_some_and(|x| x == "sql"))
+    .collect();
+    files.sort();
+    for path in files {
+        sqlx::raw_sql(&std::fs::read_to_string(path).unwrap())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+#[test]
+fn reject_unsafe_input_and_excess_precision() {
+    for mut value in [
+        json!({"id":"a\u{0}"}),
+        json!({"recipe":[{"ingredient_id":"x\u{202e}"}]}),
+        json!({"phone":"1\t2"}),
+    ] {
+        assert!(!input::normalize(&mut value));
+    }
+    assert!(input::parse(
+        "partners",
+        true,
+        json!({"name":"a".repeat(121),"role":"both"})
+    )
+    .is_none());
+    let body = serde_json::from_str(r#"{"id":"a","minimum_base":1.00000000000000001}"#).unwrap();
+    assert!(input::parse("ingredients", false, body).is_none());
+}
+
+pub(super) async fn database() -> Result<(PgPool, String, PgPool), sqlx::Error> {
+    let options = test_options();
+    let admin = sqlx::PgPool::connect_with(options.clone()).await?;
+    let name = format!("invoa_http_{}", Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await?;
+    let pool = sqlx::PgPool::connect_with(options.database(&name)).await?;
+    {
+        let mut conn = pool.acquire().await?;
+        migrate(&mut conn).await?;
+    }
+    Ok((admin, name, pool))
+}
+pub(super) async fn cleanup(admin: PgPool, name: String, pool: PgPool) -> Result<(), sqlx::Error> {
+    pool.close().await;
+    sqlx::query(&format!("DROP DATABASE {name}"))
+        .execute(&admin)
+        .await?;
+    Ok(())
 }

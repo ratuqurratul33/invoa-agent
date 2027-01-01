@@ -48,9 +48,10 @@ pub async fn profile(
     Extension(scope): Extension<ResolvedProfile>,
 ) -> Result<Json<Value>, Failure> {
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
-    let row=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'name',p.name,'currency',p.currency,'owner_name',u.display_name)
+    let row=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'name',p.name,'business_phone',p.business_phone,'address',p.address,'invoice_prefix',p.invoice_prefix,
+ 'default_tax_enabled',p.default_tax_enabled,'default_tax_name',p.default_tax_name,'default_tax_rate_pct',p.default_tax_rate_pct,'currency',p.currency,'owner_name',u.display_name)
  FROM business_profiles p JOIN users u ON u.id=p.owner_user_id WHERE p.id=$1 AND u.id=$2")
- .bind(scope.profile_id()).bind(scope.user_id()).fetch_one(pool).await.map_err(|_|errors::pending(id))?;
+ .bind(scope.profile_id()).bind(scope.user_id()).fetch_one(pool).await.map_err(|e|errors::database(id,e))?;
     Ok(success(id, row))
 }
 
@@ -104,13 +105,21 @@ async fn history(
     Path(ingredient): Path<String>,
 ) -> Result<Json<Value>, Failure> {
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    if !input::safe(&ingredient) {
+        return Err(errors::failure(
+            id,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "ID tidak valid.",
+        ));
+    }
     let rows=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_agg(jsonb_build_object(
-'id',h.id,'ingredient_id',h.ingredient_id,'price_kind',h.price_kind,'unit_price_rp',h.unit_price_rp,
+'id',h.id,'ingredient_id',h.ingredient_id,'source_ref_id',h.source_ref_id,'price_kind',h.price_kind,'unit_price_rp',h.unit_price_rp,
 'qty_purchased_base',h.qty_purchased_base,'source_channel',h.source_channel,'effective_at',h.effective_at,
 'base_price_version',h.base_price_version) ORDER BY h.effective_at DESC,h.id) FILTER (WHERE h.id IS NOT NULL),'[]'::jsonb)
 FROM ingredients i LEFT JOIN ingredient_price_histories h ON h.profile_id=i.profile_id AND h.ingredient_id=i.id
 WHERE i.profile_id=$1 AND i.id=$2 GROUP BY i.id")
-.bind(scope.profile_id()).bind(ingredient).fetch_optional(pool).await.map_err(|_|errors::pending(id))?
+.bind(scope.profile_id()).bind(ingredient).fetch_optional(pool).await.map_err(|e|errors::database(id,e))?
 .ok_or_else(||errors::failure(id,StatusCode::NOT_FOUND,"NOT_FOUND","Bahan tidak ditemukan."))?;
     Ok(success(id, json!({"items":rows})))
 }
@@ -138,19 +147,10 @@ async fn list(
         _ => return Err(invalid()),
     }
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
-    let unavailable = |_: sqlx::Error| {
-        errors::failure(
-            id,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "DATA_UNAVAILABLE",
-            "Data belum tersedia.",
-        )
-    };
+    let unavailable = |e| errors::database(id, e);
     let mut conn = pool.acquire().await.map_err(unavailable)?;
     let items = repository::list(&mut conn, &profile, catalog, role)
         .await
         .map_err(unavailable)?;
-    Ok(Json(
-        json!({"success":true,"data":{"items":items},"message":"Data berhasil dimuat.","request_id":id.to_string()}),
-    ))
+    Ok(success(id, json!({"items":items})))
 }

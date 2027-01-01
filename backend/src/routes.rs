@@ -37,6 +37,7 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
         .merge(protected)
         .method_not_allowed_fallback(crate::errors::method_not_allowed)
         .fallback(crate::errors::not_found)
+        .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
         .with_state(state)
         .layer(cors)
         .layer(middleware::from_fn(trace_request))

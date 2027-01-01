@@ -45,6 +45,10 @@ Error:
 
 ### Identitas dan retry
 
+Untuk master data, akses profil yang ditolak menghasilkan HTTP 403 `FORBIDDEN`. Pencarian ID di dalam profil aktif yang tidak menemukan data menghasilkan HTTP 404 `NOT_FOUND`, termasuk ID yang hanya ada di kedai lain. Server tidak mengungkap kepemilikan ID tersebut.
+
+Nama master data dibersihkan dari spasi tepi dan dibatasi 120 karakter. POST menu boleh tanpa resep. PATCH /api/v1/menus/recipe wajib memuat minimal satu bahan aktif dengan kuantitas positif. Daftar menu menampilkan jumlah bahan gabungan hingga tiga angka desimal. Penggantian resep hanya berlaku pada menu yang dipilih.
+
 Kirim `Authorization: Bearer <clerk-jwt>` untuk semua endpoint terlindungi. Semua POST dan PATCH yang mengubah data wajib menyertakan `Idempotency-Key`. FE membuat satu UUID per aksi, mengunci klik ganda, dan memakai kembali key serta payload asli ketika respons hilang. Server memeriksa izin sebelum replay. Dalam cakupan `(profile_id, operasi, idempotency_key)`, bandingkan target dan isi request. Permintaan identik mengembalikan hasil tersimpan, perbedaan menghasilkan HTTP 409 `DUPLICATE_REQUEST`. Serialisasi request bersamaan agar hanya satu yang menulis.
 
 PATCH partners, ingredients, campaigns, menus dan menus/recipe membawa `id` di body. Untuk resep, gunakan ID menu. Contoh nonaktifkan menu tanpa menghapus riwayat dengan `PATCH /api/v1/menus` dan `{"id":"menu_001","active":false}`. Profil dan settings mengikuti sesi.

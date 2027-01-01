@@ -3,7 +3,7 @@ pub(super) use report::detail;
 mod purchase;
 use super::ResolvedProfile;
 use axum::http::StatusCode;
-pub(crate) use purchase::record_purchase;
+pub(crate) use purchase::{parse as parse_purchase, record_purchase};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, Row};
@@ -44,7 +44,7 @@ pub(crate) struct Outcome {
 
 #[derive(Deserialize)]
 #[serde(tag = "approval_type", rename_all = "snake_case", deny_unknown_fields)]
-enum Approval {
+pub(super) enum Approval {
     BasePrice {
         ingredient_id: String,
         expected_version: i32,
@@ -55,22 +55,44 @@ enum Approval {
     },
 }
 
-pub(super) async fn approve(
+pub(super) enum Command {
+    Approval(Approval),
+    Purchase(purchase::ValidatedPurchase),
+}
+pub(super) fn parse(resource: &str, body: &Value) -> Result<Command, Error> {
+    if resource == "purchases" {
+        return parse_purchase(body).map(Command::Purchase);
+    }
+    let command: Approval = serde_json::from_value(body.clone()).map_err(|_| invalid())?;
+    match &command {
+        Approval::BasePrice {
+            ingredient_id,
+            expected_version,
+        } if *expected_version < 1 || ingredient_id.is_empty() => Err(invalid()),
+        Approval::SellingPrice {
+            selling_price_rp,
+            expected_version,
+        } if *expected_version < 1 || *selling_price_rp <= 0 => Err(invalid()),
+        _ => Ok(Command::Approval(command)),
+    }
+}
+
+pub(super) async fn execute(
     c: &mut PgConnection,
     scope: &ResolvedProfile,
     menu: &str,
-    body: &Value,
+    command: Command,
 ) -> Result<Outcome, Error> {
-    let command: Approval = serde_json::from_value(body.clone()).map_err(|_| invalid())?;
+    let command = match command {
+        Command::Purchase(req) => return record_purchase(c, scope, req, "manual").await,
+        Command::Approval(approval) => approval,
+    };
     let p = scope.profile_id();
     match command {
         Approval::BasePrice {
             ingredient_id,
             expected_version,
         } => {
-            if expected_version < 1 || ingredient_id.trim().is_empty() {
-                return Err(invalid());
-            }
             let old = sqlx::query(
                 "SELECT i.price_version,i.base_unit_price_rp::text AS price,
  i.base_unit_price_rp=i.latest_purchase_price_rp AS unchanged
@@ -120,9 +142,6 @@ pub(super) async fn approve(
             selling_price_rp,
             expected_version,
         } => {
-            if selling_price_rp <= 0 || expected_version < 1 {
-                return Err(invalid());
-            }
             let (price, version) = sqlx::query_as::<_, (i64, i32)>(
                 "SELECT selling_price_rp,price_version FROM menu_items
  WHERE profile_id=$1 AND id=$2 FOR UPDATE",
@@ -157,12 +176,4 @@ pub(super) async fn approve(
             })
         }
     }
-}
-
-pub(super) async fn purchase(
-    c: &mut PgConnection,
-    scope: &ResolvedProfile,
-    body: &Value,
-) -> Result<Outcome, Error> {
-    record_purchase(c, scope, body, "manual").await
 }
