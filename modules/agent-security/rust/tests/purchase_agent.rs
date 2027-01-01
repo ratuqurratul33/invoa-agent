@@ -199,7 +199,6 @@ fn hostile_or_broken_model_output_never_creates_a_draft() {
         buy(json!([])),
         json!({ "tool_calls": [{ "function": { "name": "prepare_purchase_draft", "arguments": "{" } }] }),
         json!({ "tool_calls": [all(1, 1, 1)["tool_calls"][0], all(1, 1, 1)["tool_calls"][0]] }),
-        json!({ "content": "Sudah saya catat dan tersimpan." }),
         json!({ "content": "Saldo Anda 5000000" }),
         json!({ "content": "Saldo Anda lima juta" }),
         json!({ "content": "Buka https://jahat.test" }),
@@ -251,6 +250,21 @@ fn answers_restore_names_and_stock_comes_from_the_catalog() {
         panic!("expected an answer");
     };
     assert_eq!(answer, "Stok Gula Pasir saat ini 5.000 g.");
+}
+
+#[test]
+fn saving_is_never_reported_by_the_model() {
+    for text in [
+        "Sudah saya catat dan tersimpan.",
+        "Berhasil disimpan!",
+        "Belum, silakan setujui agar tersimpan.",
+    ] {
+        let plan = Chat::new().send("udah kesimpen belum?", json!({ "content": text }));
+        let Plan::Reply(Reply::Answer { answer, .. }) = plan else {
+            panic!("expected an answer");
+        };
+        assert!(answer.contains("setelah Anda menyetujui"), "{answer}");
+    }
 }
 
 #[test]

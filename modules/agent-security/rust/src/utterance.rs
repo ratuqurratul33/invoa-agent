@@ -175,83 +175,167 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 
 /// Words that say nothing about which item is meant.
 const COMMON: &[&str] = &[
+    "abis",
     "ada",
+    "agar",
     "aja",
+    "akan",
     "aku",
+    "apa",
+    "apakah",
+    "atau",
+    "bahan",
+    "banyak",
     "barang",
     "baru",
     "barusan",
     "bayar",
-    "bayarnya",
-    "bahan",
-    "beli",
     "belanja",
+    "belanjaan",
+    "beli",
+    "belum",
     "berapa",
+    "berapaan",
+    "biar",
+    "bisa",
+    "boleh",
     "borong",
+    "brp",
     "buat",
+    "bukan",
     "cash",
     "catat",
+    "catatin",
     "catatkan",
     "catet",
+    "catetin",
     "cek",
+    "cukup",
+    "cuma",
     "dan",
     "dari",
+    "deh",
     "dengan",
     "di",
     "dong",
+    "dulu",
     "eh",
+    "engga",
+    "enggak",
+    "ga",
+    "gak",
+    "gimana",
     "habis",
+    "hai",
+    "halo",
     "harga",
-    "harganya",
     "hari",
+    "harus",
     "ini",
     "itu",
     "jadi",
+    "jangan",
     "jumlah",
-    "jumlahnya",
+    "kah",
+    "kalau",
+    "kalo",
+    "kami",
+    "kan",
+    "karena",
     "kas",
     "ke",
+    "keluar",
     "kemarin",
+    "kita",
+    "kok",
     "kulakan",
+    "kurang",
     "lagi",
+    "lalu",
+    "lebih",
     "lihat",
     "lunas",
+    "maaf",
+    "masih",
+    "masuk",
     "masukkan",
+    "mau",
     "membeli",
     "min",
     "minta",
     "mohon",
+    "nambah",
+    "nanti",
+    "ngga",
+    "nggak",
     "nih",
+    "nya",
+    "oh",
+    "ok",
+    "oke",
     "pada",
     "pakai",
     "pake",
     "pembelian",
+    "perlu",
+    "punya",
     "restock",
     "restok",
     "rp",
-    "sama",
     "saja",
+    "salah",
+    "sama",
+    "sampai",
     "saya",
     "sebanyak",
     "seharga",
+    "sekarang",
     "senilai",
+    "sih",
     "sisa",
     "stok",
-    "stoknya",
     "sudah",
+    "sudahkah",
+    "supaya",
     "tadi",
     "tambah",
+    "td",
+    "tdk",
+    "ternyata",
+    "tersedia",
+    "terus",
+    "tidak",
     "tinggal",
     "tolong",
     "total",
-    "totalnya",
     "transfer",
+    "trus",
+    "tuh",
     "tunai",
     "udah",
     "untuk",
     "via",
     "ya",
     "yang",
+    "yg",
+    "yuk",
+];
+/// Measures without a fixed size here. The user is asked for a supported unit.
+const OTHER_UNITS: &[&str] = &[
+    "bal",
+    "bungkus",
+    "dus",
+    "galon",
+    "karung",
+    "kardus",
+    "kuintal",
+    "kwintal",
+    "ons",
+    "pack",
+    "sak",
+    "seperempat",
+    "setengah",
+    "ton",
 ];
 /// Dates that the reader does not resolve. The user must confirm them in the manual form.
 const OTHER_DATES: &[&str] = &[
@@ -279,8 +363,21 @@ const PER_UNIT: &[&str] = &[
     "tiap",
 ];
 
+/// "gulanya" refers to "gula".
+fn stem(word: &str) -> &str {
+    word.strip_suffix("nya").unwrap_or(word)
+}
+
 fn common(word: &str) -> bool {
-    COMMON.contains(&word) || HONORIFICS.contains(&word) || OTHER_DATES.contains(&word)
+    let word = if COMMON.contains(&word) {
+        word
+    } else {
+        stem(word)
+    };
+    COMMON.contains(&word)
+        || HONORIFICS.contains(&word)
+        || OTHER_DATES.contains(&word)
+        || OTHER_UNITS.contains(&word)
 }
 
 struct Matched {
@@ -301,7 +398,7 @@ fn find_name<'a>(tokens: &[Token], names: &[Name<'a>], exact_only: bool) -> Opti
             let len = tokens
                 .iter()
                 .zip(&wanted[start..])
-                .take_while(|(token, want)| &token.text == *want)
+                .take_while(|(token, want)| token.text == **want || stem(&token.text) == *want)
                 .count();
             let exact = start == 0 && len == wanted.len();
             let specific = tokens[..len].iter().any(|t| {
@@ -821,7 +918,17 @@ mod tests {
         assert_eq!(ingredient("beli gula 10 kg"), ("gula".into(), true));
         assert_eq!(ingredient("beli tepung 1 kg"), ("ketan,beras".into(), true));
         assert_eq!(ingredient("beli tepung beras 1 kg"), ("beras".into(), true));
-        assert_eq!(ingredient("beli gula aren 1 kg"), ("gula".into(), false));
+        for text in [
+            "gula masih ada berapa",
+            "gulanya 1 kg",
+            "stok gulanya masih cukup ga",
+            "gula setengah kwintal",
+        ] {
+            assert_eq!(ingredient(text), ("gula".into(), true), "{text}");
+        }
+        for text in ["beli gula aren 1 kg", "stok gula merah", "gula halusnya"] {
+            assert_eq!(ingredient(text), ("gula".into(), false), "{text}");
+        }
         assert_eq!(read("bayar tunai").1, [Value::Cash(vec!["kas".into()])]);
         assert_eq!(read("bayar qris").1, [Value::Cash(vec![])]);
         assert_eq!(read("kemarin beli").1, [Value::Date(1)]);

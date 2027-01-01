@@ -170,6 +170,21 @@ impl Purchase {
     }
 }
 
+const SAVING: &str = "Catatan baru tersimpan setelah Anda menyetujui drafnya. Status terbaru dapat dilihat di daftar transaksi.";
+
+fn mentions_saving(text: &str) -> bool {
+    let text = text.to_lowercase();
+    [
+        "simpan",
+        "tercatat",
+        "berhasil",
+        "sudah dicatat",
+        "sudah saya",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
+}
+
 fn thousands(n: i64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -426,6 +441,14 @@ impl Conversation {
                 }
                 Err(asked) => asked,
             },
+            // The model cannot see whether a draft was approved, so it never reports that itself.
+            Choice::Say(text) if mentions_saving(&text) => {
+                self.push(json!({ "role": "assistant", "content": SAVING }));
+                return Plan::Reply(Reply::Answer {
+                    answer: SAVING.into(),
+                    sources: Vec::new(),
+                });
+            }
             Choice::Say(text) => match self.restore(&text) {
                 Some(answer) => {
                     self.push(json!({ "role": "assistant", "content": text }));
@@ -462,7 +485,7 @@ impl Conversation {
         self.push(json!({ "role": "tool", "tool_call_id": id, "content": result }));
     }
 
-    /// Puts the user's words back. Refuses amounts, links and claims that data was saved.
+    /// Puts the user's words back. Refuses amounts and links.
     fn restore(&self, text: &str) -> Option<String> {
         let (mut plain, mut answer) = (text.to_string(), text.to_string());
         for slot in &self.slots {
@@ -475,17 +498,8 @@ impl Conversation {
             || has_unsafe_chars(&plain)
             || plain.contains('[')
             || plain.contains(char::is_numeric)
-            || [
-                "http",
-                "www.",
-                "tersimpan",
-                "tercatat",
-                "berhasil",
-                "sudah dicatat",
-                "sudah saya",
-            ]
-            .iter()
-            .any(|phrase| lower.contains(phrase))
+            || lower.contains("http")
+            || lower.contains("www.")
             || utterance::words(&plain)
                 .iter()
                 .any(|w| matches!(w.as_str(), "ratus" | "ribu" | "juta" | "miliar"));
