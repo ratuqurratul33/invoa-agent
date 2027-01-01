@@ -51,9 +51,9 @@ PATCH partners, ingredients, campaigns, menus dan menus/recipe membawa `id` di b
 
 ### Invoice dan kas
 
-- `POST /invoices` menerbitkan langsung sebagai `unpaid`. Untuk draft yang sudah punya ID, gunakan `POST /invoices/{id}/issue`. Keduanya mengurangi stok sekali tanpa menambah kas. Jangan panggil keduanya untuk penjualan yang sama. Penyimpanan draft manual dari FE masih perlu kesepakatan payload.
+- `POST /invoices` menerbitkan langsung sebagai `unpaid`. Untuk draft yang sudah punya ID, gunakan `POST /invoices/{id}/issue`. Keduanya mengurangi stok sekali tanpa menambah kas. Jangan panggil keduanya untuk penjualan yang sama. Gunakan [kontrak draft dan penyerahan](#aturan-invoice-v1).
 - `POST /invoices/{id}/payment` hanya untuk pembayaran penuh invoice `unpaid` setelah uang diterima. Tambah kas dan buat kwitansi sekali, ubah status ke `paid` tanpa mengurangi stok lagi.
-- `POST /invoices/cash-sale` wajib membawa `customer_id`, `cash_account_id`, `payment_method` (tunai `TUNAI`) dan `items` tidak kosong seperti contoh invoice. Diskon opsional mengikuti `discount_rp` per unit pada item, pajak opsional melalui `tax`. Jalankan helper penerbitan dan pembayaran dalam satu transaksi DB. Simpan invoice, kurangi stok, catat payment dan mutasi kas, terbitkan kwitansi dan hasilkan status `paid`. Rollback seluruhnya bila satu langkah gagal.
+- `POST /invoices/cash-sale` wajib membawa `customer_id`, `cash_account_id`, `payment_method` (`TUNAI`, `TRANSFER`, `EWALLET`) dan `items` tidak kosong seperti contoh invoice. Diskon opsional mengikuti `discount_rp` per unit pada item, pajak opsional melalui `tax`. Jalankan helper penerbitan dan pembayaran dalam satu transaksi DB. Simpan invoice, kurangi stok, catat payment dan mutasi kas, terbitkan kwitansi dan hasilkan status `paid`. Rollback seluruhnya bila satu langkah gagal.
 - `POST /invoices/{id}/cancel` mengubah `draft` tanpa mutasi atau `unpaid` sebelum penyerahan dengan pengembalian stok sekali menjadi `cancelled`. Tolak pembatalan `paid` dan pembatalan ulang dengan key baru. Tampilan status berturut-turut untuk `draft/unpaid/paid/cancelled` adalah Draft, Belum Dibayar, Lunas, Dibatalkan.
 - `GET /api/v1/invoices?page=1&limit=10` menerima filter `status` dan pencarian `q`. Filter sebelum pagination, urut terbaru dengan ID sebagai pemecah seri. Default halaman 1 dan limit 10. Tolak parameter non-integer, page < 1 atau limit di luar 1–100 dengan `VALIDATION_ERROR`. Contoh isi `data` saat kosong adalah `{"items":[],"page":1,"limit":10,"total_items":0,"total_pages":0}`. Batas 100 berlaku pada ukuran halaman.
 
@@ -86,6 +86,8 @@ Request:
       "menu_id": "menu_mochi_coklat",
       "quantity": 10,
       "unit_price_rp": 15000,
+      "price_version": 1,
+      "discount_source": "manual",
       "discount_rp": 2000
     }
   ],
@@ -243,8 +245,10 @@ POST /api/agent/drafts/{id}/approve
 | Cash | GET | `/api/v1/cash-accounts/{id}/movements` | Ledger kas |
 | Invoice | GET/POST | `/api/v1/invoices` | S39–S46 |
 | Invoice | GET | `/api/v1/invoices/{id}` | Detail invoice dan PDF |
+| Invoice | POST | `/api/v1/invoices/drafts` | Simpan draft manual tanpa mutasi |
+| Invoice | POST | `/api/v1/invoices/{id}/deliver` | Catat penyerahan dengan waktu server |
 | Invoice | POST | `/api/v1/invoices/{id}/issue` | Terbitkan draft tersimpan |
-| Invoice | POST | `/api/v1/invoices/cash-sale` | Penjualan tunai atomik |
+| Invoice | POST | `/api/v1/invoices/cash-sale` | Langsung lunas (tunai, transfer, e-wallet) |
 | Invoice | POST | `/api/v1/invoices/{id}/payment` | Pembayaran penuh |
 | Invoice | POST | `/api/v1/invoices/{id}/cancel` | Pembatalan invoice |
 | Invoice | GET | `/api/v1/invoices/{id}/pdf` | Preview/download invoice PDF |
@@ -300,3 +304,27 @@ Clerk mengelola login, session, logout, dan refresh token. Backend Rust tidak me
 
 `AUTH_INVALID`, `AUTH_EXPIRED`, `FORBIDDEN`, `VALIDATION_ERROR`, `DATA_UNAVAILABLE`, `AI_UNAVAILABLE`, `AMBIGUOUS_DATA`, `RECIPE_REQUIRED`, `UNIT_MISMATCH`, `INSUFFICIENT_CASH`, `DUPLICATE_REQUEST`, `STALE_DATA`, `PLAN_EXPIRED`, `INVALID_PRICE`, `IN_USE`.
 
+## Aturan invoice v1
+
+Semua rute di bawah memakai prefix `/api/v1`. Semua POST memerlukan Bearer JWT dan Idempotency-Key. Identitas usaha berasal dari server. ID di luar profil menghasilkan 404. Akses profil ditolak menghasilkan 403.
+
+| Aksi | Request | Dampak |
+|---|---|---|
+| POST /invoices/drafts | Payload pembuatan, minimal satu pelanggan dan satu item | Nomor dialokasikan, status draft, tanpa stok atau kas. Menu belum punya resep boleh disimpan. |
+| POST /invoices | Payload pembuatan | Terbit sebagai unpaid, kurangi stok satu kali. |
+| POST /invoices/{id}/issue | {} | Validasi ulang draft termasuk harga dan campaign, lalu terbitkan. |
+| POST /invoices/{id}/deliver | {} | Hanya unpaid atau paid, simpan delivered_at dari server sekali. Tidak mengubah kas, stok atau status pembayaran. |
+| POST /invoices/{id}/payment | cash_account_id, payment_method, paid_at | Bayar penuh satu kali, tambah kas dan buat kwitansi. |
+| POST /invoices/cash-sale | Payload pembuatan dan akun serta metode pembayaran | Setelah uang diterima, terbitkan dan bayar dalam satu transaksi. |
+| POST /invoices/{id}/cancel | {} | Draft atau unpaid sebelum diserahkan. Pulihkan stok dari mutasi asli jika sudah terbit. |
+
+Invoice historis hanya dibaca. Pembuatan draft manual terpisah dari draft AI. Pengeditan draft tersimpan belum ditetapkan. Kirim waktu ISO 8601 dengan offset. Tanggal bisnis mengikuti Asia/Jakarta. Jatuh tempo minimal tanggal terbit. Langsung lunas jatuh tempo saat terbit. Nomor per usaha dan bulan, misalnya INV-202701-0001 (prefix profil) dan KWT-202701-0001. Nomor batal tidak didaur ulang.
+
+### Perhitungan penjualan
+
+- Setiap item memuat menu_id, quantity berupa porsi bulat positif, unit_price_rp, price_version, discount_source dan discount_rp per unit. Cocokkan harga dan versi dengan server. Harga berubah menghasilkan 409 STALE_DATA. Jangan mengganti harga tanpa persetujuan pengguna.
+- Sumber diskon none bernilai nol, manual menggantikan campaign, campaign wajib menyertakan campaign_id yang aktif untuk menu dan nilai sesuai database. Tidak boleh menumpuk atau melebihi harga satuan.
+- Hitung ulang subtotal dan diskon di server. Pajak opsional dari tax.enabled dan tax.rate_pct (0–100, maksimal dua desimal). Bulatkan pajak atas nilai setelah diskon ke rupiah terdekat, setengah ke atas. Total harus positif.
+- Jumlahkan kebutuhan tiap bahan dari seluruh resep sebelum pembulatan tiga desimal. Tolak penerbitan bila resep kosong, bahan nonaktif atau stok kurang. Pembayaran tidak memotong stok lagi.
+- TUNAI memakai akun cash, TRANSFER memakai bank, EWALLET memakai ewallet. Akun harus aktif dan milik profil yang sama. QRIS mengikuti jenis akun penerima.
+- GET /invoices/{id}/pdf dan GET /receipts/{id}/pdf menghasilkan application/pdf saat diminta. Header Content-Disposition menyertakan nama aman. Invoice memakai INV_SAL_{prefix}_{tahun}_{urutan}_{hari tanggal bulan}.pdf, misalnya INV_SAL_INV_2026_0053_Sabtu 12 Des.pdf. Kwitansi memakai KWT dan nomor kwitansi. Format A4 putih, status draft atau dibatalkan terlihat jelas, kwitansi hanya untuk pembayaran berhasil.
