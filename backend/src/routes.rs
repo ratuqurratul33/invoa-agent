@@ -12,6 +12,7 @@ use crate::state::AppState;
 
 pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
     let protected = Router::new()
+        .merge(crate::master_data::router())
         .route("/api/v1/session", get(pending_identity))
         .route(
             "/api/v1/profile",
@@ -119,6 +120,10 @@ mod tests {
             ("/missing", 404),
             ("/api/v1/session", 503),
             ("/api/v1/profile", 503),
+            ("/api/v1/partners", 503),
+            ("/api/v1/ingredients", 503),
+            ("/api/v1/menus", 503),
+            ("/api/v1/cash-accounts", 503),
         ] {
             let req = Request::builder()
                 .uri(path)

@@ -2,6 +2,7 @@ mod config;
 mod database;
 mod errors;
 mod handlers;
+mod master_data;
 mod middleware;
 mod models;
 mod routes;
