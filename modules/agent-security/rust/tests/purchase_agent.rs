@@ -257,6 +257,7 @@ fn saving_is_never_reported_by_the_model() {
     for text in [
         "Sudah saya catat dan tersimpan.",
         "Berhasil disimpan!",
+        "Ya, saya sudah menyimpannya.",
         "Belum, silakan setujui agar tersimpan.",
     ] {
         let plan = Chat::new().send("udah kesimpen belum?", json!({ "content": text }));

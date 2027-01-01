@@ -176,10 +176,12 @@ fn mentions_saving(text: &str) -> bool {
     let text = text.to_lowercase();
     [
         "simpan",
+        "yimpan",
         "tercatat",
         "berhasil",
         "sudah dicatat",
         "sudah saya",
+        "saya sudah",
     ]
     .iter()
     .any(|phrase| text.contains(phrase))
