@@ -10,6 +10,8 @@ export type ApiConfig = {
 
 const messages = {
   ...sharedMessages,
+  OCR_UNAVAILABLE: "Pembaca bon belum tersedia. Gunakan input manual.",
+  NEEDS_CORRECTION: "Periksa kembali data dan akun kas yang dipilih.",
   CAMPAIGN_OVERLAP: "Periode campaign untuk menu ini bertabrakan. Pilih tanggal lain atau nonaktifkan promo sebelumnya.",
   UNAUTHENTICATED: "Sesi berakhir. Silakan masuk kembali.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",

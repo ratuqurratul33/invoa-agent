@@ -1,4 +1,5 @@
-import { scan } from "../data/imports";
+import { ReceiptReview } from "../components/ReceiptReview";
+import { scan, finishReceipt } from "../data/imports";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, FileSpreadsheet, FileText, Plus, ScanLine, Sparkles, Upload } from "lucide-react";
 import { useApp } from "../data/demoStore";
@@ -197,6 +198,16 @@ export function ExpensesPage() {
     setOcrAccountId(expectedBon.cash_account_id);
   }
 
+  async function cancelScan() {
+    if (scanning) return;
+    if (remote && scanResult) {
+      setScanning(true);
+      try { await finishReceipt(remote.api,scanResult,"cancel"); }
+      catch(e) { setScanError(e instanceof Error ? e.message : "Pembatalan gagal."); return; }
+      finally { setScanning(false); }
+    }
+    resetOcrModal();
+  }
   function resetOcrModal() {
     stopCamera();
     revokePreviewUrl();
@@ -443,46 +454,31 @@ export function ExpensesPage() {
       {/* OCR Receipt Camera & Correction Draft Modal */}
       <Modal
         open={ocrOpen}
-        onClose={resetOcrModal}
+        onClose={cancelScan}
         title="Scan Kamera & OCR Bon"
         subtitle="Foto bon langsung dengan kamera atau unggah berkas. Hasil wajib Anda periksa sebelum disimpan."
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
           {remote?<section className="space-y-4">
+            {!scanResult && <label className="block">Akun kas
+              <select className="invoa-input" value={accountId} disabled={scanning} onChange={e=>setAccountId(e.target.value)}>
+                {cashAccounts.filter(a=>a.active).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>}
             <label className="block">Foto bon hingga 5 MiB
-              <input className="invoa-input" disabled={scanning} type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
+              <input className="invoa-input" disabled={scanning || !!scanResult || !accountId} type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
                 const file=e.target.files?.[0];if(!file)return;
                 e.target.value="";setScanning(true);setScanResult(undefined);setScanError("");
-                try{setScanResult(await scan(remote.api,file,profile.id))}
+                try{setScanResult(await scan(remote.api,file,profile.id,accountId))}
                 catch(err){setScanError(err instanceof Error?err.message:"Bon gagal dibaca.")}
                 finally{setScanning(false)}
               }}/>
             </label>
             {scanning&&<p role="status">Membaca bon...</p>}
-            {scanError&&<p role="alert">{scanError}</p>}
-            {scanResult&&<div className="space-y-2">
-              <strong>{scanResult.ingredient_name??"Bahan belum dikenali"} ({scanResult.quantity_scaled/1000} {scanResult.unit})</strong>
-              <p>{scanResult.supplier_name} {scanResult.receipt_number}</p>
-              <p>{formatRupiah(scanResult.total_price_rp)}</p>
-              <p>{[...scanResult.warnings,...scanResult.uncertain_fields].join(" ")}</p>
-              {scanResult.needs_correction && <p role="alert">Ada data bon yang perlu dikoreksi.</p>}
-              <p>Pratinjau saja. Periksa dan lengkapi pembelian secara manual sebelum menyimpan.</p>
-              <button className="invoa-btn invoa-btn-primary" onClick={()=>{
-                setKind("purchase");setAmountRp(String(scanResult.total_price_rp));
-                const item = ingredients.find(i => i.active && i.id === scanResult.ingredient_id && i.baseUnit === scanResult.base_unit);
-                const scaled = scanResult.quantity_base_scaled;
-                setTitle(scanResult.ingredient_name ?? "");
-                setReceiptNumber(scanResult.receipt_number ?? "");
-                setPurchaseDate(scanResult.receipt_date ?? "");
-                setSupplierId(suppliers.find(s => s.id === scanResult.supplier_id)?.id ?? "");
-                setIngredientId(item?.id ?? "");
-                setAccountId(cashAccounts.find(a => a.active && a.id === scanResult.cash_account_id)?.id ?? "");
-                setQtyKg(item && scaled > 0 ? String(scaled / (item.baseUnit === "pcs" ? 1000 : 1000000)) : "");
-                setScanResult(undefined);
-                setOcrOpen(false);setSaveError(""); setManualOpen(true);
-              }}>Lengkapi di formulir</button>
-            </div>}
+            {scanError&&<p role="alert">{scanError} {scanResult && <button type="button" disabled={scanning} onClick={resetOcrModal}>Tutup tanpa membatalkan di server</button>}</p>}
+            {scanResult && <ReceiptReview key={scanResult.id+":"+scanResult.version} draft={scanResult} onReview={setScanResult} close={resetOcrModal} busy={scanning} setBusy={setScanning}/>}
+            <button className="invoa-btn invoa-btn-secondary" disabled={scanning} onClick={cancelScan}>Batal</button>
           </section>: <>
           {/* Hidden native camera & file inputs */}
           <input

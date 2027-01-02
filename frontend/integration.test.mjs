@@ -649,3 +649,43 @@ test("campaign overlap is actionable and settings save in one request", async ()
   await assert.rejects(api.write("campaigns",{name:"Promo"}),{code:"CAMPAIGN_OVERLAP"});
   await api.write("settings",{name:"Kedai",tax_pct:11.25,tax_enabled:true},"patch");
 });
+
+test("CSV corrections stay versioned and an expense preview defaults to history", async () => {
+  const { reviseCsv, cancelCsv } = await import("./src/data/imports.ts");
+  const p={ profile_id:"p",batch_id:"batch",dataset:"expense",version:1,status:"preview",is_duplicate_batch:false,
+    headers:["Biaya"],mapping:{Biaya:0},mapping_source:"local_fallback",rows:[{row_index:1,values:{Biaya:"Gas"},status:"valid",issues:[]}],
+    summary:{valid:1,error:0,duplicate:0}, impact:{notes:[]} };
+  const api=client((url,init)=>{
+    if(init.body instanceof FormData){ assert.equal(init.body.get("cash_account_id"),"cash"); return ok(p); }
+    const input=JSON.parse(init.body);
+    if(url.endsWith("/cancel")){assert.deepEqual(input,{batch_id:"batch",expected_version:2});return ok({status:"cancelled"});}
+    assert.equal(init.method,"PATCH");
+    assert.equal(input.expected_version,1);
+    assert.equal(input.patch.expense_mode,"current_transaction");
+    return ok({...p,version:2,expense_mode:"current_transaction"});
+  });
+  const batch=await previewCsv(api,new File(["data"],"test.csv"),"expense","p","cash");
+  assert.equal(batch.expenseMode,"historical");
+  const next=await reviseCsv(api,batch,"p",{expense_mode:"current_transaction"});
+  assert.equal(next.expenseMode,"current_transaction");
+  await cancelCsv(api,next);
+});
+
+test("receipt confirmation posts only the reviewed version and a stable key",async ()=>{
+  const { finishReceipt, reviseReceipt } = await import("./src/data/imports.ts");
+  const d=JSON.parse(await readFile("../modules/ocr-csv/contracts/ocr-csv-contract.json","utf8")).ocr_purchase_preview_example;
+  const api=client((url,init)=>{
+    const input=JSON.parse(init.body);
+    if(init.method==="PATCH") {
+      assert.equal(input.id,d.id);
+      return ok({...d,version:d.version+1,needs_correction:false,impact:{cash_before_rp:200000,cash_after_rp:25000,stock_before_base_scaled:0,stock_after_base_scaled:10000000}});
+    }
+    assert.ok(url.endsWith("/"+d.id+"/confirm"));
+    assert.deepEqual(input,{expected_version:d.version+1});
+    assert.equal(init.headers.get("Idempotency-Key"),d.id+":confirm:"+(d.version+1));
+    return ok({status:"approved"});
+  });
+  assert.throws(()=>finishReceipt(api,{...d,needs_correction:true},"confirm"));
+  const next=await reviseReceipt(api,d,{total_price_rp:175000});
+  await finishReceipt(api,next,"confirm");
+});
