@@ -155,9 +155,9 @@ pub(super) async fn handle(
                     let entity = target.to_owned();
                     commerce::execute(&mut tx, &scope, resource, create, &entity, body).await
                 }
-                Mutation::Expense(e) => cash::record(&mut tx, p, e).await,
+                Mutation::Expense(e) => cash::record(&mut tx, p, e,"manual").await,
                 Mutation::Invoice(cmd) => {
-                    invoices::execute(&mut tx, p, target, resource, *cmd).await
+                    invoices::execute(&mut tx, p, target, resource, *cmd,"manual").await
                 }
                 Mutation::Inventory(cmd) => inventory::execute(&mut tx, &scope, target, cmd).await,
                 Mutation::Catalog(_) => unreachable!(),

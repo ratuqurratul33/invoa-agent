@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Expense {
+pub(crate) struct Expense {
     title: String,
     cash_account_id: String,
     amount_rp: i64,
@@ -24,7 +24,7 @@ pub(super) struct Expense {
     #[serde(default)]
     source: String,
 }
-pub(super) fn parse(body: &Value) -> Option<Expense> {
+pub(crate) fn parse(body: &Value) -> Option<Expense> {
     let e: Expense = serde_json::from_value(body.clone()).ok()?;
     let format = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]").ok()?;
     let date = time::Date::parse(&e.date, &format).ok()?;
@@ -37,7 +37,7 @@ pub(super) fn parse(body: &Value) -> Option<Expense> {
         .then_some(e)
 }
 
-pub(super) async fn record(c: &mut PgConnection, p: &str, e: Expense) -> Result<Outcome, Error> {
+pub(crate) async fn record(c: &mut PgConnection, p: &str, e: Expense, channel:&str) -> Result<Outcome, Error> {
     let balance=sqlx::query_scalar::<_,i64>("SELECT balance_rp FROM cash_accounts WHERE profile_id=$1 AND id=$2 AND is_active FOR UPDATE")
  .bind(p).bind(&e.cash_account_id).fetch_one(&mut *c).await?;
     if balance < e.amount_rp {
@@ -48,13 +48,13 @@ pub(super) async fn record(c: &mut PgConnection, p: &str, e: Expense) -> Result<
         ));
     }
     let id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO expenses(id,profile_id,cash_account_id,title,amount_rp,expense_date) VALUES($1,$2,$3,$4,$5,$6::text::date)")
- .bind(&id).bind(p).bind(&e.cash_account_id).bind(&e.title).bind(e.amount_rp).bind(&e.date).execute(&mut *c).await?;
+    sqlx::query("INSERT INTO expenses(id,profile_id,cash_account_id,title,amount_rp,expense_date,source_channel) VALUES($1,$2,$3,$4,$5,$6::text::date,$7)")
+ .bind(&id).bind(p).bind(&e.cash_account_id).bind(&e.title).bind(e.amount_rp).bind(&e.date).bind(channel).execute(&mut *c).await?;
     sqlx::query("UPDATE cash_accounts SET balance_rp=balance_rp-$3, updated_at=now() WHERE profile_id=$1 AND id=$2")
  .bind(p).bind(&e.cash_account_id).bind(e.amount_rp).execute(&mut *c).await?;
-    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,notes) VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'expense',$4,$5)")
- .bind(p).bind(&e.cash_account_id).bind(e.amount_rp).bind(&id).bind(&e.title).execute(c).await?;
-    let data = json!({"id":id,"account_id":e.cash_account_id,"title":e.title,"amount_rp":e.amount_rp,"date":e.date,"kind":"operational","source":"manual","is_historical":false});
+    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,notes,source_channel) VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'expense',$4,$5,$6)")
+ .bind(p).bind(&e.cash_account_id).bind(e.amount_rp).bind(&id).bind(&e.title).bind(channel).execute(c).await?;
+    let data = json!({"id":id,"account_id":e.cash_account_id,"title":e.title,"amount_rp":e.amount_rp,"date":e.date,"kind":"operational","source":channel,"is_historical":false});
     Ok(Outcome {
         kind: "expenses",
         entity: id,

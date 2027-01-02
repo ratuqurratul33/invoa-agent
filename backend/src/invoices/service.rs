@@ -31,7 +31,9 @@ async fn number(c: &mut PgConnection, p: &str, date: &str, receipt: bool) -> Res
         .await?;
     Ok(format!("{stem}{seq:04}"))
 }
+#[allow(clippy::too_many_arguments)]
 async fn insert(
+    channel:&str,
     c: &mut PgConnection,
     p: &str,
     id: &str,
@@ -41,10 +43,10 @@ async fn insert(
     t: &Totals,
 ) -> Result<Value, Error> {
     let no = number(c, p, issue, false).await?;
-    sqlx::query("INSERT INTO invoices(id,profile_id,invoice_number,customer_id,status,issue_date,due_date,subtotal_rp,discount_total_rp,tax_name,tax_rate_pct,tax_base_rp,tax_amount_rp,total_rp)
- SELECT $1,$2,$3,$4,'draft',$5::text::date,$6::text::date,$7,$8,CASE WHEN $9::bigint>0 THEN b.default_tax_name END,$9::bigint/100.0,$10,$11,$12
+    sqlx::query("INSERT INTO invoices(id,profile_id,invoice_number,customer_id,status,issue_date,due_date,subtotal_rp,discount_total_rp,tax_name,tax_rate_pct,tax_base_rp,tax_amount_rp,total_rp,source_channel)
+ SELECT $1,$2,$3,$4,'draft',$5::text::date,$6::text::date,$7,$8,CASE WHEN $9::bigint>0 THEN b.default_tax_name END,$9::bigint/100.0,$10,$11,$12,$13
  FROM business_profiles b JOIN partners a ON a.profile_id=b.id WHERE b.id=$2 AND a.id=$4 AND a.is_active AND a.role IN ('customer','both') RETURNING id")
- .bind(id).bind(p).bind(no).bind(&s.customer_id).bind(issue).bind(due).bind(t.subtotal).bind(t.discount).bind(t.rate).bind(t.subtotal-t.discount).bind(t.tax).bind(t.total).fetch_one(&mut *c).await?;
+ .bind(id).bind(p).bind(no).bind(&s.customer_id).bind(issue).bind(due).bind(t.subtotal).bind(t.discount).bind(t.rate).bind(t.subtotal-t.discount).bind(t.tax).bind(t.total).bind(channel).fetch_one(&mut *c).await?;
     let mut versions = json!({});
     for l in &s.items {
         let menu=sqlx::query("SELECT name,price_version,selling_price_rp FROM menu_items WHERE profile_id=$1 AND id=$2 AND is_available FOR SHARE").bind(p).bind(&l.menu_id).fetch_one(&mut *c).await?;
@@ -112,7 +114,7 @@ async fn issue(c: &mut PgConnection, p: &str, id: &str, stored: bool) -> Result<
     Ok(())
 }
 
-async fn pay(c: &mut PgConnection, p: &str, id: &str, pay: Pay) -> Result<Value, Error> {
+async fn pay(c: &mut PgConnection, p: &str, id: &str, pay: Pay,channel:&str) -> Result<Value, Error> {
     let account = &pay.cash_account_id;
     let kind = match pay.payment_method.as_str() {
         "TUNAI" => "cash",
@@ -125,7 +127,7 @@ async fn pay(c: &mut PgConnection, p: &str, id: &str, pay: Pay) -> Result<Value,
     let payment = Uuid::new_v4().to_string();
     let receipt = Uuid::new_v4().to_string();
     let date:String=sqlx::query_scalar("INSERT INTO payments(id,profile_id,invoice_id,cash_account_id,amount_rp,payment_method,paid_at) VALUES($1,$2,$3,$4,$5,$6,$7::text::timestamptz) RETURNING (paid_at AT TIME ZONE 'Asia/Jakarta')::date::text").bind(&payment).bind(p).bind(id).bind(account).bind(amount).bind(&pay.payment_method).bind(&pay.paid_at).fetch_one(&mut *c).await?;
-    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,source_channel,occurred_at) VALUES(gen_random_uuid()::text,$1,$2,'in',$3,'payment',$4,'manual',$5::text::timestamptz)").bind(p).bind(account).bind(amount).bind(&payment).bind(&pay.paid_at).execute(&mut *c).await?;
+    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,source_channel,occurred_at) VALUES(gen_random_uuid()::text,$1,$2,'in',$3,'payment',$4,$6,$5::text::timestamptz)").bind(p).bind(account).bind(amount).bind(&payment).bind(&pay.paid_at).bind(channel).execute(&mut *c).await?;
     let no = number(c, p, &date, true).await?;
     sqlx::query("INSERT INTO receipts(id,profile_id,payment_id,receipt_number,issued_at) VALUES($1,$2,$3,$4,$5::text::timestamptz)").bind(&receipt).bind(p).bind(&payment).bind(&no).bind(&pay.paid_at).execute(c).await?;
     Ok(
@@ -140,7 +142,7 @@ pub(crate) async fn execute(
     p: &str,
     target: &str,
     resource: &str,
-    command: Command,
+    command: Command,channel:&str,
 ) -> Result<Outcome, Error> {
     let mut extra = json!({});
     let (id, before) = if let Command::Sale(mut s, payment, issued, due, mut t) = command {
@@ -152,14 +154,14 @@ pub(crate) async fn execute(
             }
         }
         let id = Uuid::new_v4().to_string();
-        let versions = insert(c, p, &id, &s, &issued, &due, &t).await?;
+        let versions = insert(channel,c, p, &id, &s, &issued, &due, &t).await?;
         if resource == "invoices/drafts" {
             extra["price_versions"] = versions;
         } else {
             issue(c, p, &id, false).await?;
         }
         if let Some(payment) = payment {
-            extra = pay(c, p, &id, payment).await?;
+            extra = pay(c, p, &id, payment,channel).await?;
         }
         (id, None)
     } else {
@@ -172,7 +174,7 @@ pub(crate) async fn execute(
         match command {
             Command::Issue if status == "draft" => issue(c, p, target, true).await?,
             Command::Pay(payment) if status == "unpaid" => {
-                extra = pay(c, p, target, payment).await?
+                extra = pay(c, p, target, payment,channel).await?
             }
             Command::Deliver if matches!(status, "unpaid" | "paid") && !delivered => {
                 sqlx::query("UPDATE invoices SET delivered_at=now(),updated_at=now() WHERE profile_id=$1 AND id=$2").bind(p).bind(target).execute(&mut *c).await?;

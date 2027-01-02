@@ -3,7 +3,7 @@ pub(super) use report::detail;
 mod purchase;
 use super::ResolvedProfile;
 use axum::http::StatusCode;
-pub(crate) use purchase::{parse as parse_purchase, record_purchase};
+pub(crate) use purchase::{parse as parse_purchase, record_purchase, ValidatedPurchase};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, Row};

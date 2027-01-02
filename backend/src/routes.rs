@@ -15,6 +15,7 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
         .merge(crate::master_data::router())
         .merge(crate::reports::router())
         .merge(crate::imports::router())
+        .merge(crate::agent::router())
         .route("/api/v1/session", get(crate::master_data::session))
         .route("/api/v1/profile", get(crate::master_data::profile))
         .route_layer(middleware::from_fn_with_state(

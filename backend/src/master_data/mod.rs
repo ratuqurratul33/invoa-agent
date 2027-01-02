@@ -1,4 +1,4 @@
-mod cash;
+pub(crate) mod cash;
 mod commerce;
 #[cfg(test)]
 mod http_tests;
@@ -12,7 +12,7 @@ use axum::{
 };
 mod repository;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     errors::{self, Failure},
