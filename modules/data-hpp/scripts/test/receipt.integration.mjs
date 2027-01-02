@@ -105,8 +105,17 @@ test("migration 0008 enforces purchase receipt_number checks and supplier-scoped
       );
     }
 
-    const out = runPreflight(dbUrl);
-    assert.match(out, /OK preflight clean/);
+    assert.throws(
+      () => runPreflight(dbUrl),
+      (err) => {
+        const stderr = err.stderr ?? "";
+        return (
+          err.status !== 0 &&
+          /purchases_receipt_without_supplier=2/.test(stderr) &&
+          !/BON-001|TBJ-20261224-01|profile_mochi_hipud_demo|partner_supp_jaya/.test(stderr)
+        );
+      },
+    );
   });
 });
 
