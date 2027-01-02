@@ -347,7 +347,7 @@ Kombinasi unik (payment_id), (profile_id, receipt_number).
 | idempotency_key | TEXT | Tidak | – | – |
 | created_at | TIMESTAMPTZ | Ya | NOW() | – |
 
-Kombinasi unik (profile_id, id), (profile_id, idempotency_key). Indeks unik parsial `uq_purchases_profile_supplier_receipt_norm` ([Migrasi 0008](../modules/data-hpp/migrations/0008_purchase_receipt_number.sql)) membatasi `(profile_id, supplier_id, LOWER(BTRIM(receipt_number)))` ketika `supplier_id` dan `receipt_number` tidak NULL.
+Kombinasi unik (profile_id, id), (profile_id, idempotency_key). Indeks unik parsial `uq_purchases_profile_supplier_receipt_norm` ([Migrasi 0008](../modules/data-hpp/migrations/0008_purchase_receipt_number.sql)) membatasi `(profile_id, supplier_id, LOWER(BTRIM(receipt_number)))` ketika `supplier_id` dan `receipt_number` tidak NULL. Constraint `purchases_receipt_requires_supplier` ([Migrasi 0009](../modules/data-hpp/migrations/0009_purchase_receipt_requires_supplier.sql)) mewajibkan `supplier_id` terisi setiap kali `receipt_number` tidak NULL.
 
 ## Rincian pembelian · purchase_lines
 

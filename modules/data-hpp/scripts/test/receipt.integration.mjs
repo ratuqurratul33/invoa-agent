@@ -122,7 +122,14 @@ test("db preflight detects pre-0007 catalog duplicates and clears before upgradi
 
     assert.throws(
       () => runPreflight(dbUrl),
-      (err) => err.status !== 0 && /ingredients/.test(err.stderr ?? ""),
+      (err) => {
+        const stderr = err.stderr ?? "";
+        return (
+          err.status !== 0 &&
+          /ingredients=1/.test(stderr) &&
+          !/profile_mochi_hipud_demo|gula pasir/i.test(stderr)
+        );
+      },
     );
 
     await db.query("DELETE FROM ingredients WHERE id = 'ing_dup_pre'");
@@ -131,5 +138,53 @@ test("db preflight detects pre-0007 catalog duplicates and clears before upgradi
     for (const file of MIGRATIONS.slice(1)) await apply(file);
     const res = await db.query("SELECT receipt_number FROM purchases");
     assert.equal(res.rowCount, 0);
+  });
+});
+
+test("migration 0009 enforces supplier_id for receipt_number and preflight detects offending rows without leaking business values", async (t) => {
+  await withDisposableDb(t, "invoa_receipt_sup", async (db, apply, dbUrl) => {
+    for (const file of MIGRATIONS) await apply(file);
+    await apply("seed/0001_mochi_hipud_seed.sql");
+
+    const profile = "profile_mochi_hipud_demo";
+    await db.query(
+      `INSERT INTO purchases (id, profile_id, supplier_id, cash_account_id, purchase_date, total_rp, receipt_number)
+       VALUES ('pur_missing_sup', $1, NULL, 'cash_kas_utama', '2026-12-24', 50000, 'BON-SECRET-99')`,
+      [profile],
+    );
+
+    assert.throws(
+      () => runPreflight(dbUrl),
+      (err) => {
+        const stderr = err.stderr ?? "";
+        return (
+          err.status !== 0 &&
+          /purchases_receipt_without_supplier=1/.test(stderr) &&
+          !/BON-SECRET-99|profile_mochi_hipud_demo|partner_supp_jaya/.test(stderr)
+        );
+      },
+    );
+
+    await db.query("DELETE FROM purchases WHERE id = 'pur_missing_sup'");
+    assert.match(runPreflight(dbUrl), /OK preflight clean/);
+
+    await apply("migrations/0009_purchase_receipt_requires_supplier.sql");
+
+    await assert.rejects(
+      db.query(
+        `INSERT INTO purchases (id, profile_id, supplier_id, cash_account_id, purchase_date, total_rp, receipt_number)
+         VALUES ('pur_fail_0009', $1, NULL, 'cash_kas_utama', '2026-12-24', 50000, 'BON-FAIL-1')`,
+        [profile],
+      ),
+      { code: "23514" },
+    );
+
+    await db.query(
+      `INSERT INTO purchases (id, profile_id, supplier_id, cash_account_id, purchase_date, total_rp, receipt_number)
+       VALUES
+         ('pur_ok_null_both', $1, NULL, 'cash_kas_utama', '2026-12-24', 50000, NULL),
+         ('pur_ok_with_sup', $1, 'partner_supp_jaya', 'cash_kas_utama', '2026-12-24', 175000, 'TBJ-20261224-01')`,
+      [profile],
+    );
   });
 });

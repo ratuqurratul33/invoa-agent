@@ -253,7 +253,12 @@ async function main() {
   if (cmd === "preflight") {
     await withClient(async (client, target) => {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      const summary = { ingredients: 0, menu_items: 0, purchases: 0 };
+      const summary = {
+        ingredients: 0,
+        menu_items: 0,
+        purchases: 0,
+        purchases_receipt_without_supplier: 0,
+      };
       const details = [];
 
       const hasIngredients = await client.query(
@@ -269,9 +274,7 @@ async function main() {
         );
         summary.ingredients = res.rowCount;
         if (res.rowCount > 0) {
-          details.push(
-            `ingredients (${res.rowCount}): ${res.rows.map((r) => `${r.profile_id}/${r.norm_key} x${r.cnt}`).join(", ")}`,
-          );
+          details.push(`ingredients=${res.rowCount} grup duplikat`);
         }
       }
 
@@ -288,9 +291,7 @@ async function main() {
         );
         summary.menu_items = res.rowCount;
         if (res.rowCount > 0) {
-          details.push(
-            `menu_items (${res.rowCount}): ${res.rows.map((r) => `${r.profile_id}/${r.norm_key} x${r.cnt}`).join(", ")}`,
-          );
+          details.push(`menu_items=${res.rowCount} grup duplikat`);
         }
       }
 
@@ -309,15 +310,25 @@ async function main() {
         );
         summary.purchases = res.rowCount;
         if (res.rowCount > 0) {
-          details.push(
-            `purchases (${res.rowCount}): ${res.rows.map((r) => `${r.profile_id}/${r.supplier_id}/${r.norm_key} x${r.cnt}`).join(", ")}`,
-          );
+          details.push(`purchases=${res.rowCount} grup duplikat`);
+        }
+        const missingSupplier = await client.query(
+          `SELECT COUNT(*)::int AS cnt
+           FROM purchases
+           WHERE supplier_id IS NULL AND receipt_number IS NOT NULL`,
+        );
+        summary.purchases_receipt_without_supplier = missingSupplier.rows[0].cnt;
+        if (missingSupplier.rows[0].cnt > 0) {
+          details.push(`purchases_receipt_without_supplier=${missingSupplier.rows[0].cnt} baris`);
         }
       }
 
       await client.query("COMMIT");
+      // Emit only table counts so profile IDs, names, and receipt numbers never enter logs.
       if (details.length > 0) {
-        throw new CliError(`Preflight menemukan duplikat: ${details.join(" | ")}`);
+        throw new CliError(
+          `Preflight menemukan data yang perlu dibersihkan sebelum migrasi: ${details.join(", ")}. Jalankan query pemeriksaan lokal pada tabel terkait tanpa menyalin data ke log.`,
+        );
       }
       console.log(`OK preflight clean on ${target}:`, summary);
     });

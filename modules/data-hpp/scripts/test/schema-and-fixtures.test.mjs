@@ -378,3 +378,39 @@ test("package scripts and db cli expose read-only preflight duplicate check for 
     /SELECT[\s\S]*?LOWER\s*\(\s*BTRIM\s*\(\s*receipt_number\s*\)\s*\)[\s\S]*?FROM\s+purchases/i,
   );
 });
+
+test("migration 0009 requires supplier_id whenever purchase receipt_number is present", () => {
+  const migration0009Path = path.join(
+    moduleRoot,
+    "migrations",
+    "0009_purchase_receipt_requires_supplier.sql",
+  );
+  assert.ok(
+    fs.existsSync(migration0009Path),
+    "0009_purchase_receipt_requires_supplier.sql must exist",
+  );
+  const sql = fs.readFileSync(migration0009Path, "utf8");
+  assert.match(
+    sql,
+    /ALTER\s+TABLE\s+purchases[\s\S]*?ADD\s+CONSTRAINT\s+purchases_receipt_requires_supplier\s+CHECK\s*\(\s*receipt_number\s+IS\s+NULL\s+OR\s+supplier_id\s+IS\s+NOT\s+NULL\s*\)/i,
+  );
+});
+
+test("db preflight redacts business values and checks receipt_number without supplier", () => {
+  const dbScriptPath = path.join(moduleRoot, "scripts", "db.mjs");
+  const dbScript = fs.readFileSync(dbScriptPath, "utf8");
+  const preflightBlock = dbScript.match(
+    /if\s*\(\s*cmd\s*===\s*"preflight"\s*\)\s*\{([\s\S]*?)\n  \}\s*\n\s*if\s*\(\s*cmd\s*===\s*"verify"/,
+  );
+  assert.ok(preflightBlock, "preflight block must exist in db.mjs");
+  const body = preflightBlock[1];
+
+  assert.doesNotMatch(body, /r\.profile_id/);
+  assert.doesNotMatch(body, /r\.supplier_id/);
+  assert.doesNotMatch(body, /r\.norm_key/);
+  assert.match(
+    body,
+    /FROM\s+purchases[\s\S]*?supplier_id\s+IS\s+NULL\s+AND\s+receipt_number\s+IS\s+NOT\s+NULL/i,
+  );
+  assert.match(body, /purchases_receipt_without_supplier/);
+});
