@@ -168,6 +168,37 @@ pub(super) async fn invoice_flow(
             .unwrap()
             .starts_with(b"%PDF-"));
     }
+    sqlx::query("INSERT INTO invoices(id,profile_id,invoice_number,customer_id,status,issue_date,due_date,subtotal_rp,tax_base_rp,total_rp,is_historical,source_channel)
+    VALUES('legacy','a','LEGACY','buyer','unpaid','2020-01-01','2020-01-02',500,500,500,true,'csv')").execute(pool).await?;
+    let stock = || {
+        sqlx::query_scalar::<_,Value>("SELECT jsonb_build_array((SELECT count(*) FROM stock_movements),(SELECT jsonb_object_agg(id,stock_base) FROM ingredients))").fetch_one(pool)
+    };
+    let before = stock().await?;
+    let balance = || {
+        sqlx::query_scalar::<_, i64>("SELECT balance_rp FROM cash_accounts WHERE id='kas'")
+            .fetch_one(pool)
+    };
+    let cash_before = balance().await?;
+    let payload =
+        json!({"cash_account_id":"kas","payment_method":"TUNAI","paid_at":"2030-04-30T17:01:00Z"});
+    let url = "invoices/legacy/payment";
+    b.call("POST", url, "legacy", payload.clone(), 404).await;
+    a.call(
+        "POST",
+        "invoices/legacy/cancel",
+        "cancel-old",
+        json!({}),
+        409,
+    )
+    .await;
+    let result = a.call("POST", url, "legacy", payload.clone(), 200).await;
+    assert_eq!(result["data"]["status"], "paid");
+    assert_eq!(result["data"]["is_historical"], true);
+    a.call("POST", url, "legacy", payload.clone(), 200).await;
+    a.call("POST", url, "legacy-again", payload, 409).await;
+    assert_eq!(before, stock().await?);
+    assert_eq!(balance().await?, cash_before + 500);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM payments p JOIN receipts r ON r.payment_id=p.id JOIN cash_movements m ON m.source_id=p.id WHERE p.invoice_id='legacy' AND m.direction='in' AND m.amount_rp=500").fetch_one(pool).await?,1);
     Ok(())
 }
 

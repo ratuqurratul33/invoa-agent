@@ -120,7 +120,7 @@ async fn pay(c: &mut PgConnection, p: &str, id: &str, pay: Pay) -> Result<Value,
         "EWALLET" => "ewallet",
         _ => return Err(invalid()),
     };
-    let amount:i64=sqlx::query_scalar("UPDATE invoices SET status='paid',updated_at=now() WHERE profile_id=$1 AND id=$2 AND status='unpaid' AND total_rp>0 AND NOT is_historical RETURNING total_rp").bind(p).bind(id).fetch_optional(&mut *c).await?.ok_or_else(stale)?;
+    let amount:i64=sqlx::query_scalar("UPDATE invoices SET status='paid',updated_at=now() WHERE profile_id=$1 AND id=$2 AND status='unpaid' AND total_rp>0 RETURNING total_rp").bind(p).bind(id).fetch_optional(&mut *c).await?.ok_or_else(stale)?;
     let balance:i64=sqlx::query_scalar("UPDATE cash_accounts SET balance_rp=balance_rp+$3,updated_at=now() WHERE profile_id=$1 AND id=$2 AND is_active AND account_type=$4 RETURNING balance_rp").bind(p).bind(account).bind(amount).bind(kind).fetch_one(&mut *c).await?;
     let payment = Uuid::new_v4().to_string();
     let receipt = Uuid::new_v4().to_string();
@@ -157,7 +157,7 @@ pub(crate) async fn execute(
         (id, None)
     } else {
         let old = state(c, p, target).await?;
-        if old["is_historical"] == true {
+        if old["is_historical"] == true && !matches!(&command, Command::Pay(_)) {
             return Err(stale());
         }
         let status = old["status"].as_str().ok_or_else(invalid)?;
