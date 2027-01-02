@@ -28,7 +28,7 @@ Panduan integrasi untuk Ratu (BE), Raka (data), Rizkia (keamanan dan Agent) dan 
 2. [usage.sql](usage.sql) menjumlahkan qty × portions_per_menu × qty_base / batch_portions per bahan, lalu membulatkan ke tiga desimal. [service.rs](service.rs) memanggil apply_invoice_stock pada transaksi yang sama. Jangan menulis ulang stok saat payment.
 3. Penomoran memakai prefix profil, bulan bisnis Jakarta dan urutan minimal empat digit. Lock profil di handler menserialisasi permintaan. Writer impor lain perlu memakai disiplin lock yang sama dan menghormati unique index. Tidak ada tabel counter baru.
 4. Tinjau retensi versi harga draft jika audit diarsipkan. Nama menu dan nominal disimpan pada invoice_lines. Informasi usaha dan pelanggan dibaca dari master data terbaru. Jika identitas pada dokumen lama wajib identik setelah perubahan, siapkan keputusan snapshot dan migration terpisah.
-5. Nomor kwitansi penjualan di receipts berbeda dari nomor bon pembelian yang masih perlu migration pada #43.
+5. Nomor kwitansi penjualan di receipts berbeda dari nomor bon pembelian di purchases.receipt_number (migration 0008 dari #44).
 
 ## Rizkia — keamanan
 
