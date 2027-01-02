@@ -70,9 +70,9 @@ pub(super) fn decimal(n: &Number, scale: usize, positive: bool) -> bool {
 }
 // Exact thousandths, after decimal(..., 3, true) has checked precision.
 fn thousandths(n: &Number) -> Option<u64> {
-    let s=n.to_string();
-    let (whole,part)=s.split_once('.').unwrap_or((&s,""));
-    let fraction=format!("{:0<3}",part.trim_end_matches('0'));
+    let s = n.to_string();
+    let (whole, part) = s.split_once('.').unwrap_or((&s, ""));
+    let fraction = format!("{:0<3}", part.trim_end_matches('0'));
     format!("{whole}{fraction}").parse().ok()
 }
 fn valid_lines(lines: &[Line]) -> bool {
@@ -188,9 +188,11 @@ pub(super) fn parse(resource: &str, create: bool, mut body: Value) -> Option<Cha
             {
                 return None;
             }
-            if let (Some(lines),Some(batch))=(&x.recipe,&x.batch_portions) {
+            if let (Some(lines), Some(batch)) = (&x.recipe, &x.batch_portions) {
                 for line in lines {
-                    if thousandths(&line.qty_base)? * 2000 < thousandths(batch)? {return None;}
+                    if thousandths(&line.qty_base)? * 2000 < thousandths(batch)? {
+                        return None;
+                    }
                 }
             }
             if resource == "menus/recipe" {

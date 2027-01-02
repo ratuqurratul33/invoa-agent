@@ -155,9 +155,9 @@ pub(super) async fn handle(
                     let entity = target.to_owned();
                     commerce::execute(&mut tx, &scope, resource, create, &entity, body).await
                 }
-                Mutation::Expense(e) => cash::record(&mut tx, p, e,"manual").await,
+                Mutation::Expense(e) => cash::record(&mut tx, p, e, "manual").await,
                 Mutation::Invoice(cmd) => {
-                    invoices::execute(&mut tx, p, target, resource, *cmd,"manual").await
+                    invoices::execute(&mut tx, p, target, resource, *cmd, "manual").await
                 }
                 Mutation::Inventory(cmd) => inventory::execute(&mut tx, &scope, target, cmd).await,
                 Mutation::Catalog(_) => unreachable!(),
@@ -191,7 +191,11 @@ pub(super) async fn handle(
             if let Change::Partner(x) = &change {
                 if !create && x.role.is_some() {
                     sqlx::query("SELECT id FROM partners WHERE profile_id=$1 AND id=$2 FOR UPDATE")
-                        .bind(p).bind(&item).fetch_one(&mut *tx).await.map_err(db)?;
+                        .bind(p)
+                        .bind(&item)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
                 }
                 if !create
                     && x.role.is_some()

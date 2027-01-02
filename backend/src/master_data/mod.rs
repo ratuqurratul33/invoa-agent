@@ -83,6 +83,7 @@ pub fn router() -> Router<AppState> {
     }
     routes
         .merge(crate::invoices::reads())
+        .route("/api/v1/search", get(search))
         .route("/api/v1/settings", get(profile))
         .route("/api/v1/settings/tax", get(commerce::tax))
         .route("/api/v1/campaigns", get(commerce::campaigns))
@@ -175,5 +176,45 @@ async fn list(
     let items = repository::list(&mut conn, &profile, catalog, role)
         .await
         .map_err(unavailable)?;
+    Ok(success(id, json!({"items":items})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    q: String,
+}
+async fn search(
+    State(state): State<AppState>,
+    Extension(id): Extension<Uuid>,
+    Extension(scope): Extension<ResolvedProfile>,
+    query: Result<Query<Search>, QueryRejection>,
+) -> Result<Json<Value>, Failure> {
+    let invalid = || {
+        errors::failure(
+            id,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Isi kata pencarian.",
+        )
+    };
+    let Query(search) = query.map_err(|_| invalid())?;
+    let q = search.q.trim();
+    if q.is_empty() || !input::safe(&search.q) {
+        return Err(invalid());
+    }
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let items = sqlx::query_scalar::<_, Value>(
+        "SELECT to_jsonb(hit) FROM (
+ SELECT id,'partner' AS kind,name AS label FROM partners WHERE profile_id=$1
+ UNION ALL SELECT id,'ingredient',name FROM ingredients WHERE profile_id=$1
+ UNION ALL SELECT id,'invoice',invoice_number FROM invoices WHERE profile_id=$1
+ ) hit WHERE strpos(lower(label),lower($2))>0 ORDER BY label,kind,id",
+    )
+    .bind(scope.profile_id())
+    .bind(q)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| errors::database(id, e))?;
     Ok(success(id, json!({"items":items})))
 }

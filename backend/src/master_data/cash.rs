@@ -37,7 +37,12 @@ pub(crate) fn parse(body: &Value) -> Option<Expense> {
         .then_some(e)
 }
 
-pub(crate) async fn record(c: &mut PgConnection, p: &str, e: Expense, channel:&str) -> Result<Outcome, Error> {
+pub(crate) async fn record(
+    c: &mut PgConnection,
+    p: &str,
+    e: Expense,
+    channel: &str,
+) -> Result<Outcome, Error> {
     let balance=sqlx::query_scalar::<_,i64>("SELECT balance_rp FROM cash_accounts WHERE profile_id=$1 AND id=$2 AND is_active FOR UPDATE")
  .bind(p).bind(&e.cash_account_id).fetch_one(&mut *c).await?;
     if balance < e.amount_rp {
