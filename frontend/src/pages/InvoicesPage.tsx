@@ -270,7 +270,7 @@ export function InvoicesPage() {
                     </button>
                   )}
 
-                  {!inv.isHistorical && inv.status === "unpaid" && (
+                  {(!inv.isHistorical || remote) && inv.status === "unpaid" && (
                     <button
                       type="button"
                       className="invoa-btn invoa-btn-primary min-h-[38px] px-3 text-xs"

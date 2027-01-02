@@ -150,6 +150,13 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30
       const body = JSON.stringify({ expected_version: ref.version });
       return json(path, { method: "POST", body }, decode, `${ref.id}:v${ref.version}`);
     },
+    async csv(path: string, signal?: AbortSignal) {
+      return request(path, { method: "GET", signal }, async (response) => {
+        const blob = await response.blob();
+        if (blob.type.split(";")[0] !== "text/csv") throw new ApiFailure("INVALID_RESPONSE");
+        return blob;
+      });
+    },
     async pdf(path: string, signal?: AbortSignal, filename?: (name: string) => void) {
       return request(path, { method: "GET", signal }, async (response) => {
         const blob = await response.blob();

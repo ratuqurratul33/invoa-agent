@@ -129,7 +129,27 @@ const campaign = z.object({
   active: bool,
 });
 const audit = z.object({ id, actor: str, source, action: str, detail: str, createdAt: id });
-const totals = z.object({ totalCashRp: rp, receivedRevenueRp: rp, totalExpensesRp: rp });
+const totals = z.object({
+  totalCashRp: rp, receivedRevenueRp: rp, totalExpensesRp: rp,
+  startDate: id.optional(), endDate: id.optional(), updatedAt: id.optional(),
+  expenseCount: rp.optional(), netCashFlowRp: rp.optional(),
+  invoices: z.object({
+    draft: rp, paid: rp, cancelled: rp, unpaid: rp, overdue: rp, outstandingRp: rp,
+  }).optional(),
+  cashFlow: z.array(z.object({ date: id, cashInRp: rp, cashOutRp: rp })).length(7).optional(),
+});
+const alert = z.object({
+  kind: z.enum(["overdue","due_soon","out_of_stock","low_stock","price_changed","hpp_review"]),
+  label: id, refId: id,
+});
+export async function readCashReport(api: Backend, query: string, signal: AbortSignal) {
+  const schema = z.object({
+    cashInRp: rp, cashOutRp: rp, openingBalanceRp: rp, closingBalanceRp: rp,
+    items: z.array(movement.extend({ date: id })),
+  });
+  return api.http.read("/api/v1/reports/cash-flow?" + query,
+    body => schema.parse(camel(data(body))), signal);
+}
 const tax = z.object({ taxEnabled: bool, taxPct: num.min(0).max(100) });
 
 export function camel(value: unknown): unknown {
@@ -245,7 +265,13 @@ export async function readInvoiceSnapshot(api: Backend, signal: AbortSignal) {
   return rows;
 }
 
-export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: boolean) {
+export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: boolean, search = "") {
+  const query = new URLSearchParams(search);
+  const dates = new URLSearchParams();
+  for (const key of ["start_date", "end_date"]) {
+    const value = query.get(key);
+    if (value) dates.set(key, value);
+  }
   const read = <T>(path: string, schema: z.ZodType<T>) =>
     api.http.read("/api/v1/" + path, (body) => schema.parse(camel(data(body))), signal);
   const list = <T>(path: string, schema: z.ZodType<T>) =>
@@ -258,6 +284,7 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
   if (session.profileId !== business.id) throw Error("Profile mismatch");
   const [
     dashboard,
+    notifications,
     customers,
     suppliers,
     cashAccounts,
@@ -269,7 +296,8 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     taxes,
     auditLogs,
   ] = await Promise.all([
-    read("dashboard/summary", totals),
+    read("dashboard/summary" + (dates.size ? "?" + dates : ""), totals),
+    list("notifications", alert),
     list("partners?role=customer", partner),
     list("partners?role=supplier", partner),
     list("cash-accounts", account),
@@ -294,7 +322,7 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
   }
   return {
     profile: { ...business, ...taxes },
-    dashboard,
+    dashboard: { ...dashboard, notifications },
     partners: Array.from(partnersById.values()),
     cashAccounts,
     cashMovements: ledger.flat(),

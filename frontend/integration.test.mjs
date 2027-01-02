@@ -5,7 +5,7 @@ import { connect } from "./src/data/backend.ts";
 import { readFile } from "node:fs/promises";
 import { readHpp } from "./src/data/hpp.ts";
 import { agent } from "./src/data/agent.ts";
-import { loadSnapshot, invoiceStatus } from "./src/data/snapshot.ts";
+import { loadSnapshot, readCashReport, invoiceStatus } from "./src/data/snapshot.ts";
 import { previewCsv, confirmCsv, scan } from "./src/data/imports.ts";
 import { createPanel } from "../modules/frontend-integration/src/panel.ts";
 
@@ -173,6 +173,7 @@ test("loadSnapshot accepts role both and deduplicates partners returned by custo
     const responses = {
       "/api/v1/session": { profile_id: "p1" },
       "/api/v1/profile": { id: "p1", name: "Mochi Hipud", owner_name: "Owner", currency: "IDR" },
+      "/api/v1/notifications": { items: [] },
       "/api/v1/dashboard/summary": {
         total_cash_rp: 1000000,
         received_revenue_rp: 0,
@@ -429,6 +430,7 @@ test("loadSnapshot accepts ewallet cash accounts, partner address, and cash move
     const responses = {
       "/api/v1/session": { profile_id: "p1" },
       "/api/v1/profile": { id: "p1", name: "Mochi Hipud", owner_name: "Owner", currency: "IDR" },
+      "/api/v1/notifications": { items: [] },
       "/api/v1/dashboard/summary": {
         total_cash_rp: 1050000,
         received_revenue_rp: 40000,
@@ -586,4 +588,28 @@ test("invoice download keeps the server filename and uses authenticated PDF requ
   const blob = await api.http.pdf("/api/v1/invoices/demo/pdf",undefined,n=>{name=n});
   assert.equal(name,expected);
   assert.equal(blob.type,"application/pdf");
+});
+
+test("cash reports normalize WIB dates and preserve account and period filters", async () => {
+  const filter = "cash_account_id=kas&start_date=2030-05-01&end_date=2030-05-01";
+  const api = client((url, init) => {
+    assert.equal(init.headers.get("Authorization"), "Bearer test");
+    assert.ok(url.endsWith("/reports/cash-flow?" + filter));
+    return ok({ cash_in_rp: 500, cash_out_rp: 0, opening_balance_rp: 1000, closing_balance_rp: 1500,
+      items: [{ id: "m", account_id: "kas", direction: "in", amount_rp: 500, label: "Bayar",
+        source: "manual", source_type: "payment", ref_id: "p", created_at: "2030-04-30T17:01:00Z", date: "2030-05-01" }] });
+  });
+  const report = await readCashReport(api, filter, new AbortController().signal);
+  assert.equal(report.items[0].date, "2030-05-01");
+  assert.equal(report.closingBalanceRp, 1500);
+});
+
+test("CSV export uses a bearer token and rejects a JSON response", async () => {
+  const path = "/api/v1/reports/cash-flow/export?format=csv";
+  const api = client((url, init) => {
+    assert.equal(init.headers.get("Authorization"), "Bearer test");
+    return new Response("Tanggal,Akun", { headers: { "Content-Type": "text/csv; charset=utf-8" } });
+  });
+  assert.equal(await (await api.http.csv(path)).text(), "Tanggal,Akun");
+  await assert.rejects(client(() => ok({})).http.csv(path), { code: "INVALID_RESPONSE" });
 });

@@ -46,7 +46,9 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
   const [voaOpen, setVoaOpen] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
   const mounted = useRef(false);
-  const settings = useLocation().pathname === "/app/settings";
+  const { pathname, search } = useLocation();
+  const settings = pathname === "/app/settings";
+  const period = ["/app/dashboard", "/app/cash"].includes(pathname) ? search : "";
   const refresh = useCallback(async () => {
     if (!mounted.current) return;
     request.current?.abort();
@@ -54,7 +56,7 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
     request.current = controller;
     setError("");
     try {
-      const next = await loadSnapshot(api, controller.signal, settings);
+      const next = await loadSnapshot(api, controller.signal, settings, period);
       if (!controller.signal.aborted) setSnapshot(next);
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -62,7 +64,7 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         setError(e instanceof ApiFailure ? e.message : "Data usaha tidak dapat dimuat.");
       }
     }
-  }, [api, settings]);
+  }, [api, settings, period]);
   useEffect(() => {
     mounted.current = true;
     void refresh();
