@@ -33,7 +33,7 @@ async fn number(c: &mut PgConnection, p: &str, date: &str, receipt: bool) -> Res
 }
 #[allow(clippy::too_many_arguments)]
 async fn insert(
-    channel:&str,
+    channel: &str,
     c: &mut PgConnection,
     p: &str,
     id: &str,
@@ -114,7 +114,13 @@ async fn issue(c: &mut PgConnection, p: &str, id: &str, stored: bool) -> Result<
     Ok(())
 }
 
-async fn pay(c: &mut PgConnection, p: &str, id: &str, pay: Pay,channel:&str) -> Result<Value, Error> {
+async fn pay(
+    c: &mut PgConnection,
+    p: &str,
+    id: &str,
+    pay: Pay,
+    channel: &str,
+) -> Result<Value, Error> {
     let account = &pay.cash_account_id;
     let kind = match pay.payment_method.as_str() {
         "TUNAI" => "cash",
@@ -142,7 +148,8 @@ pub(crate) async fn execute(
     p: &str,
     target: &str,
     resource: &str,
-    command: Command,channel:&str,
+    command: Command,
+    channel: &str,
 ) -> Result<Outcome, Error> {
     let mut extra = json!({});
     let (id, before) = if let Command::Sale(mut s, payment, issued, due, mut t) = command {
@@ -154,14 +161,14 @@ pub(crate) async fn execute(
             }
         }
         let id = Uuid::new_v4().to_string();
-        let versions = insert(channel,c, p, &id, &s, &issued, &due, &t).await?;
+        let versions = insert(channel, c, p, &id, &s, &issued, &due, &t).await?;
         if resource == "invoices/drafts" {
             extra["price_versions"] = versions;
         } else {
             issue(c, p, &id, false).await?;
         }
         if let Some(payment) = payment {
-            extra = pay(c, p, &id, payment,channel).await?;
+            extra = pay(c, p, &id, payment, channel).await?;
         }
         (id, None)
     } else {
@@ -174,7 +181,7 @@ pub(crate) async fn execute(
         match command {
             Command::Issue if status == "draft" => issue(c, p, target, true).await?,
             Command::Pay(payment) if status == "unpaid" => {
-                extra = pay(c, p, target, payment,channel).await?
+                extra = pay(c, p, target, payment, channel).await?
             }
             Command::Deliver if matches!(status, "unpaid" | "paid") && !delivered => {
                 sqlx::query("UPDATE invoices SET delivered_at=now(),updated_at=now() WHERE profile_id=$1 AND id=$2").bind(p).bind(target).execute(&mut *c).await?;
