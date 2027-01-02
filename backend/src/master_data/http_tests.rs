@@ -379,6 +379,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     );
     reports_flow(&pool, &a, &b).await?;
     imports_tests::flow(&pool, &a, &b).await?;
+    business_flow(&pool,&b).await?;
     sqlx::query("UPDATE users SET clerk_user_id='user_new' WHERE id='u'")
         .execute(&pool)
         .await?;
@@ -803,3 +804,31 @@ async fn commerce_flow(
 }
 #[path = "../imports/integration.rs"]
 mod imports_tests;
+
+async fn business_flow(pool:&sqlx::PgPool,b:&Client)->Result<(),sqlx::Error>{
+ sqlx::query("INSERT INTO cash_accounts(id,profile_id,name,opening_balance_rp,balance_rp,opening_balance_date) VALUES('flow','b','Kas',1000000,1000000,'2026-01-01')").execute(pool).await?;
+ let buyer=b.call("POST","partners","flow-partner",json!({"name":"Mitra","role":"both"}),200).await["data"]["id"].clone();
+ let ing=b.call("POST","ingredients","flow-ing",json!({"name":"Tepung","category":"Bahan","base_unit":"g","stock_base":0,"minimum_base":0,"base_unit_price_rp":200}),200).await["data"]["id"].clone();
+ let menu=b.call("POST","menus","flow-menu",json!({"name":"Paket","batch_portions":1,"selling_price_rp":150000,"recipe":[{"ingredient_id":ing,"qty_base":100}]}),200).await["data"]["id"].clone();
+ let purchase=json!({"supplier_id":buyer,"cash_account_id":"flow","date":"2026-12-12","items":[{"ingredient_id":ing,"qty_base":1000,"total_price_rp":200000}]});
+ b.call("POST","purchases","flow-buy",purchase.clone(),200).await;
+ b.call("POST","expenses","flow-exp",json!({"title":"Listrik","cash_account_id":"flow","amount_rp":50000,"date":"2026-12-12"}),200).await;
+ let mut sale=json!({"customer_id":buyer,"issued_at":"2026-12-12T03:00:00Z","due_at":"2026-12-15T03:00:00Z","tax":{"enabled":false},"items":[{"menu_id":menu,"quantity":2,"unit_price_rp":150000,"price_version":1,"discount_source":"none","discount_rp":0}]});
+ let invoice=b.call("POST","invoices","flow-invoice",sale.clone(),200).await;
+ let id=invoice["data"]["invoice_id"].as_str().unwrap();
+ let balance=||sqlx::query_scalar::<_,i64>("SELECT balance_rp FROM cash_accounts WHERE id='flow'").fetch_one(pool);
+ assert_eq!(balance().await?,750000);
+ b.call("POST",&format!("invoices/{id}/payment"),"flow-pay",json!({"cash_account_id":"flow","payment_method":"TUNAI","paid_at":"2026-12-12T04:00:00Z"}),200).await;
+ sale["items"][0]["quantity"]=json!(1);
+ sale["cash_account_id"]=json!("flow");sale["payment_method"]=json!("TUNAI");
+ b.call("POST","invoices/cash-sale","flow-sale",sale.clone(),200).await;
+ assert_eq!(balance().await?,1200000);
+ let range="start_date=2026-12-12&end_date=2026-12-12";
+ let report=b.call("GET",&format!("reports/cash-flow?cash_account_id=flow&{range}"),"",Value::Null,200).await;
+ for (field,value) in [("opening_balance_rp",1000000),("cash_in_rp",450000),("cash_out_rp",250000),("net_cash_flow_rp",200000),("closing_balance_rp",1200000)]{assert_eq!(report["data"][field],value,"{field}")}
+ let summary=b.call("GET",&format!("dashboard/summary?{range}"),"",Value::Null,200).await;
+ assert_eq!(summary["data"]["received_revenue_rp"],450000);
+ assert_eq!(summary["data"]["total_expenses_rp"],250000);
+ assert!(sqlx::query_scalar::<_,bool>("SELECT stock_base=700 FROM ingredients WHERE id=$1").bind(ing.as_str().unwrap()).fetch_one(pool).await?);
+ Ok(())
+}
