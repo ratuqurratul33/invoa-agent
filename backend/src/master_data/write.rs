@@ -1,3 +1,4 @@
+use super::commerce;
 use super::{
     cash,
     input::{self, Change, Line},
@@ -58,7 +59,7 @@ pub(super) async fn handle(
             .map(|v| v.0.as_str())
             .filter(|s| input::safe(s) && !s.trim().is_empty())
             .ok_or_else(invalid)?
-    } else if create || resource == "profile" {
+    } else if create || matches!(resource, "profile" | "settings" | "settings/tax") {
         scope.profile_id()
     } else {
         body["id"]
@@ -81,6 +82,7 @@ pub(super) async fn handle(
         ));
     }
     enum Mutation {
+        Commerce,
         Expense(cash::Expense),
         Inventory(inventory::Command),
         Invoice(Box<invoices::Command>),
@@ -92,7 +94,9 @@ pub(super) async fn handle(
             errors::failure(id, status, code, message)
         }
     };
-    let mutation = if resource == "expenses" {
+    let mutation = if matches!(resource, "campaigns" | "settings" | "settings/tax") {
+        Mutation::Commerce
+    } else if resource == "expenses" {
         Mutation::Expense(cash::parse(&body).ok_or_else(invalid)?)
     } else if resource.starts_with("invoices") {
         Mutation::Invoice(Box::new(
@@ -142,8 +146,15 @@ pub(super) async fn handle(
         return Ok(success(id, saved));
     }
     let result = match mutation {
-        other @ (Mutation::Expense(_) | Mutation::Invoice(_) | Mutation::Inventory(_)) => {
+        other @ (Mutation::Commerce
+        | Mutation::Expense(_)
+        | Mutation::Invoice(_)
+        | Mutation::Inventory(_)) => {
             let outcome = match other {
+                Mutation::Commerce => {
+                    let entity = target.to_owned();
+                    commerce::execute(&mut tx, &scope, resource, create, &entity, body).await
+                }
                 Mutation::Expense(e) => cash::record(&mut tx, p, e).await,
                 Mutation::Invoice(cmd) => {
                     invoices::execute(&mut tx, p, target, resource, *cmd).await
@@ -242,7 +253,7 @@ pub(super) async fn handle(
     Ok(success(id, result))
 }
 
-async fn apply(
+pub(super) async fn apply(
     c: &mut PgConnection,
     scope: &ResolvedProfile,
     id: &str,

@@ -77,6 +77,18 @@ fn rate(t: &Option<Tax>) -> Result<i64, Error> {
     }
     Ok(r)
 }
+pub(super) fn with_default(s: &mut Sale, rate: Number) -> Result<Totals, Error> {
+    s.tax = Some(Tax {
+        enabled: true,
+        rate_pct: Some(rate),
+    });
+    totals(s)
+}
+impl Sale {
+    pub(super) fn needs_default(&self) -> bool {
+        self.tax.is_none()
+    }
+}
 fn totals(s: &Sale) -> Result<Totals, Error> {
     if s.items.is_empty() || s.customer_id.is_empty() {
         return Err(invalid());

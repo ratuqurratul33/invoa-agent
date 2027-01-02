@@ -293,6 +293,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     );
     inventory_flow(&pool, &a, &b, mid.as_str().unwrap(), &ingredient).await?;
     invoice_flow(&pool, &a, &b, mid.as_str().unwrap()).await?;
+    commerce_flow(&pool, &a, &b, mid.as_str().unwrap()).await?;
     let expense = json!({"title":"Listrik","amount_rp":100,"cash_account_id":"kas","source":"MANUAL","date":"2026-12-12"});
     b.call("POST", "expenses", "exp", expense.clone(), 404)
         .await;
@@ -579,5 +580,212 @@ async fn reports_flow(pool: &sqlx::PgPool, a: &Client, b: &Client) -> Result<(),
             assert!(body.starts_with(b"%PDF-"));
         }
     }
+    Ok(())
+}
+
+async fn commerce_flow(
+    pool: &sqlx::PgPool,
+    a: &Client,
+    b: &Client,
+    menu: &str,
+) -> Result<(), sqlx::Error> {
+    let promo = json!({"name":"Promo","menu_id":menu,"discount_rp":100,"start_date":"2090-01-01","end_date":"2090-01-02"});
+    b.call("POST", "campaigns", "foreign", promo.clone(), 404)
+        .await;
+    for (k, v) in [
+        ("discount_rp", json!(99)),
+        ("discount_rp", json!(99000)),
+        ("end_date", json!("2089-02-29")),
+        ("profile_id", json!("b")),
+    ] {
+        let mut bad = promo.clone();
+        bad[k] = v;
+        a.call("POST", "campaigns", "bad", bad, 400).await;
+    }
+    let race = |key: &str| {
+        Request::builder()
+            .uri("/api/v1/campaigns")
+            .method("POST")
+            .header("authorization", format!("Bearer {}", a.token))
+            .header("content-type", "application/json")
+            .header("idempotency-key", key)
+            .body(Body::from(promo.to_string()))
+            .unwrap()
+    };
+    let (x, y) = tokio::join!(
+        a.app.clone().oneshot(race("offer1")),
+        a.app.clone().oneshot(race("offer2"))
+    );
+    let x = x.unwrap().status().as_u16();
+    let y = y.unwrap().status().as_u16();
+    assert!(matches!((x, y), (200, 409) | (409, 200)));
+    let won = if x == 200 { "offer1" } else { "offer2" };
+    let data = a.call("POST", "campaigns", won, promo.clone(), 200).await;
+    let id = &data["data"]["id"];
+    let list = a.call("GET", "campaigns", "", Value::Null, 200).await;
+    assert_eq!(list["data"]["items"][0]["status"], "scheduled");
+    assert_eq!(list["data"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        b.call("GET", "campaigns", "", Value::Null, 200).await["data"]["items"],
+        json!([])
+    );
+    let patch = json!({"id":id,"active":false});
+    b.call("PATCH", "campaigns", "foreign", patch.clone(), 404)
+        .await;
+    let mut edge = promo.clone();
+    edge["start_date"] = json!("2090-01-02");
+    assert_eq!(
+        a.call("POST", "campaigns", "edge", edge.clone(), 409).await["errors"][0]["code"],
+        "CAMPAIGN_OVERLAP"
+    );
+    a.call("PATCH", "campaigns", "disable", patch, 200).await;
+    a.call("POST", "campaigns", "edge", edge, 200).await;
+    a.call(
+        "PATCH",
+        "campaigns",
+        "enable",
+        json!({"id":id,"active":true}),
+        409,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "campaigns",
+        "move",
+        json!({"id":id,"active":true,"end_date":"2090-01-01"}),
+        200,
+    )
+    .await;
+    let totals = || {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT jsonb_object_agg(id,total_rp) FROM invoices WHERE profile_id='a'",
+        )
+        .fetch_one(pool)
+    };
+    let old = totals().await?;
+    for n in [json!(-1), json!(100.01), json!(1.001)] {
+        a.call("PATCH", "settings/tax", "bad", json!({"tax_pct":n}), 400)
+            .await;
+    }
+    a.call("PATCH", "settings", "wrong", json!({"theme":"dark"}), 400)
+        .await;
+    a.call(
+        "PATCH",
+        "settings",
+        "both",
+        json!({"name":"Kedai A","tax_enabled":true,"tax_pct":11.25}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        a.call("GET", "settings", "", Value::Null, 200).await["data"]["name"],
+        "Kedai A"
+    );
+    assert_eq!(
+        a.call("GET", "settings/tax", "", Value::Null, 200).await["data"]["tax_pct"],
+        11.25
+    );
+    assert_eq!(
+        b.call("GET", "settings/tax", "", Value::Null, 200).await["data"]["tax_enabled"],
+        false
+    );
+    assert_eq!(totals().await?, old);
+    let version: i32 = sqlx::query_scalar("SELECT price_version FROM menu_items WHERE id=$1")
+        .bind(menu)
+        .fetch_one(pool)
+        .await?;
+    let mut sale = json!({"customer_id":"buyer","due_at":"2099-12-12T03:30:00Z","items":[{"menu_id":menu,"quantity":1,"unit_price_rp":4000,"price_version":version,"discount_source":"none","discount_rp":0}]});
+    let draft = a
+        .call("POST", "invoices/drafts", "default-tax", sale.clone(), 200)
+        .await;
+    assert_eq!(draft["data"]["total_rp"], 4450);
+    let mut discounted = sale.clone();
+    discounted["items"][0]["discount_source"] = json!("campaign");
+    discounted["items"][0]["discount_rp"] = json!(100);
+    discounted["items"][0]["campaign_id"] = id.clone();
+    discounted["issued_at"] = json!("2090-01-01T00:00:00Z");
+    a.call(
+        "POST",
+        "invoices/drafts",
+        "future-campaign",
+        discounted.clone(),
+        404,
+    )
+    .await;
+    discounted.as_object_mut().unwrap().remove("issued_at");
+    a.call(
+        "PATCH",
+        "campaigns",
+        "today",
+        json!({"id":id,"start_date":"2020-01-01"}),
+        200,
+    )
+    .await;
+    let saved = a
+        .call("POST", "invoices/drafts", "promo-draft", discounted, 200)
+        .await;
+    assert_eq!(saved["data"]["total_rp"], 4339);
+    a.call(
+        "PATCH",
+        "campaigns",
+        "today-off",
+        json!({"id":id,"active":false}),
+        200,
+    )
+    .await;
+    a.call(
+        "POST",
+        &format!(
+            "invoices/{}/issue",
+            saved["data"]["invoice_id"].as_str().unwrap()
+        ),
+        "revalidate",
+        json!({}),
+        409,
+    )
+    .await;
+    sale["tax"] = json!({"enabled":false});
+    assert_eq!(
+        a.call("POST", "invoices/drafts", "no-tax", sale, 200).await["data"]["total_rp"],
+        4000
+    );
+    a.call(
+        "PATCH",
+        "settings/tax",
+        "off",
+        json!({"tax_enabled":false}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        a.call(
+            "GET",
+            &format!("invoices/{}", draft["data"]["invoice_id"].as_str().unwrap()),
+            "",
+            Value::Null,
+            200
+        )
+        .await["data"]["total_rp"],
+        4450
+    );
+    let path = "audit-logs?action=POST%20campaigns&limit=1&page=2";
+    let logs = a.call("GET", path, "", Value::Null, 200).await;
+    assert_eq!(logs["data"]["total_items"], 2);
+    assert_eq!(logs["data"]["total_pages"], 2);
+    assert_eq!(logs["data"]["items"][0].as_object().unwrap().len(), 6);
+    assert_eq!(
+        b.call("GET", path, "", Value::Null, 200).await["data"]["total_items"],
+        0
+    );
+    a.call("GET", "audit-logs?limit=101", "", Value::Null, 400)
+        .await;
+    a.call(
+        "GET",
+        "audit-logs?end_date=2020-01-01&start_date=2021-01-01",
+        "",
+        Value::Null,
+        400,
+    )
+    .await;
     Ok(())
 }

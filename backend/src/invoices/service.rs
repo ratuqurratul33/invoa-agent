@@ -55,7 +55,7 @@ async fn insert(
         }
         versions[&l.menu_id] = json!(l.price_version);
         if let Some(campaign) = &l.campaign_id {
-            let amount:i64=sqlx::query_scalar("SELECT i.discount_amount_rp FROM campaign_items i JOIN campaigns a ON a.profile_id=i.profile_id AND a.id=i.campaign_id WHERE i.profile_id=$1 AND i.menu_item_id=$2 AND a.id=$3 AND a.status='active' AND $4::text::date BETWEEN a.start_date AND a.end_date FOR SHARE").bind(p).bind(&l.menu_id).bind(campaign).bind(issue).fetch_one(&mut *c).await?;
+            let amount:i64=sqlx::query_scalar("SELECT i.discount_amount_rp FROM campaign_items i JOIN campaigns a ON a.profile_id=i.profile_id AND a.id=i.campaign_id WHERE i.profile_id=$1 AND i.menu_item_id=$2 AND a.id=$3 AND a.status='active' AND $4::text::date BETWEEN a.start_date AND a.end_date AND (now() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN a.start_date AND a.end_date FOR SHARE").bind(p).bind(&l.menu_id).bind(campaign).bind(issue).fetch_one(&mut *c).await?;
             if amount != l.discount_rp {
                 return Err(stale());
             }
@@ -143,7 +143,14 @@ pub(crate) async fn execute(
     command: Command,
 ) -> Result<Outcome, Error> {
     let mut extra = json!({});
-    let (id, before) = if let Command::Sale(s, payment, issued, due, t) = command {
+    let (id, before) = if let Command::Sale(mut s, payment, issued, due, mut t) = command {
+        if s.needs_default() {
+            let rate=sqlx::query_scalar::<_,Value>("SELECT to_jsonb(default_tax_rate_pct) FROM business_profiles WHERE id=$1 AND default_tax_enabled")
+                .bind(p).fetch_optional(&mut *c).await?;
+            if let Some(Value::Number(rate)) = rate {
+                t = input::with_default(&mut s, rate)?;
+            }
+        }
         let id = Uuid::new_v4().to_string();
         let versions = insert(c, p, &id, &s, &issued, &due, &t).await?;
         if resource == "invoices/drafts" {
