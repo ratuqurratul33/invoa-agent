@@ -36,13 +36,13 @@ Acuan payload dan perilaku ada di [API requirements](api-requirements.md). Dafta
 | Menu/HPP | GET | `/api/v1/menus/{id}` | Detail menu dan resep |
 | Resep | PATCH | `/api/v1/menus/recipe` | ID menu di body |
 | HPP | POST | `/api/v1/menus/{id}/hpp-approval` | Persetujuan HPP dasar |
-| Campaign | GET/POST/PATCH | `/api/v1/campaigns` | S47–S50, campaign/diskon |
+| Campaign | GET/POST/PATCH | `/api/v1/campaigns` | Satu menu, periode WIB, diskon per item |
 | Tax | GET/PATCH | `/api/v1/settings/tax` | Pajak opsional |
-| Settings | GET/PATCH | `/api/v1/settings` | Tema dan pengaturan kedai |
+| Settings | GET/PATCH | `/api/v1/settings` | Pengaturan usaha dan pajak. Tema lokal di browser |
 | OCR | POST | `/api/v1/ocr/receipts` | S32–S38, upload dan draft bon |
 | CSV | POST | `/api/v1/imports/csv/preview` | S51–S55, preview CSV |
 | CSV | POST | `/api/v1/imports/csv/confirm` | Konfirmasi CSV |
-| Audit | GET | `/api/v1/audit-logs` | Audit read-only |
+| Audit | GET | `/api/v1/audit-logs` | Audit pemilik, filter tanggal dan aksi, pagination |
 | VOA | POST | `/api/agent/drafts` | S56–S62 |
 | VOA | POST | `/api/agent/drafts/{id}/revise` | Revisi draft |
 | VOA | POST | `/api/agent/drafts/{id}/approve` | Persetujuan |

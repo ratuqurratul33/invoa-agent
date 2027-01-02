@@ -269,13 +269,13 @@ POST /api/agent/drafts/{id}/approve
 | Menu/HPP | GET | `/api/v1/menus/{id}` | Detail menu dan resep |
 | Resep | PATCH | `/api/v1/menus/recipe` | ID menu di body |
 | HPP | POST | `/api/v1/menus/{id}/hpp-approval` | Persetujuan HPP dasar |
-| Campaign | GET/POST/PATCH | `/api/v1/campaigns` | S47–S50, campaign/diskon |
+| Campaign | GET/POST/PATCH | `/api/v1/campaigns` | Satu menu, periode WIB, diskon per item |
 | Tax | GET/PATCH | `/api/v1/settings/tax` | Pajak opsional |
-| Settings | GET/PATCH | `/api/v1/settings` | Tema dan pengaturan kedai |
+| Settings | GET/PATCH | `/api/v1/settings` | Pengaturan usaha dan pajak. Tema lokal di browser |
 | OCR | POST | `/api/v1/ocr/receipts` | S32–S38, upload dan draft bon |
 | CSV | POST | `/api/v1/imports/csv/preview` | S51–S55, preview CSV |
 | CSV | POST | `/api/v1/imports/csv/confirm` | Konfirmasi CSV |
-| Audit | GET | `/api/v1/audit-logs` | Audit read-only |
+| Audit | GET | `/api/v1/audit-logs` | Audit pemilik, filter tanggal dan aksi, pagination |
 | VOA | POST | `/api/agent/drafts` | S56–S62 |
 
 ## Lifecycle draft Agent
@@ -365,3 +365,38 @@ Kedua rute menerima start_date, end_date dan cash_account_id opsional. Tanpa aku
 - opening_balance_rp menghitung saldo awal akun yang sudah ada pada hari pertama ditambah mutasi bersih sebelumnya. new_account_balance_rp memisahkan saldo awal akun yang dibuka sesudah hari pertama sampai akhir periode. Abaikan mutasi opening_balance agar saldo tidak ganda.
 - net_cash_flow_rp = cash_in_rp − cash_out_rp. closing_balance_rp = opening_balance_rp + new_account_balance_rp + net_cash_flow_rp. Laporan laba rugi di luar v1.
 - CSV mengutip teks, menggandakan tanda kutip, meratakan karakter kontrol baris dan menambahkan apostrof untuk awalan rumus termasuk setelah spasi. PDF memakai helper dokumen invoice, ringkasan dan nomor halaman.
+
+## Campaign, pengaturan dan audit v1
+
+Semua rute memakai sesi terverifikasi dan profil pemilik dari server. Semua POST/PATCH memakai Idempotency-Key, transaksi bersama, dan audit. Klien tidak mengirim profile_id. ID lintas profil menghasilkan 404. Gunakan 400 VALIDATION_ERROR untuk field atau nilai tidak valid.
+
+### GET, POST dan PATCH /api/v1/campaigns
+
+Contoh POST untuk satu menu dengan diskon tetap per unit.
+
+~~~json
+{"name":"Promo Pekan Pertama","menu_id":"menu_001","discount_rp":2000,"start_date":"2027-01-01","end_date":"2027-01-07"}
+~~~
+
+- Nama wajib, maksimal 120 karakter. Menu harus tersedia dalam profil. Diskon rupiah integer dari 100 sampai harga jual satuan. Total akhir invoice tetap wajib positif.
+- Periode YYYY-MM-DD inklusif WIB. Awal tidak melewati akhir. POST mengaktifkan campaign kecuali active=false. PATCH parsial wajib menyertakan id di body, misalnya `{"id":"promo_001","active":false}`.
+- Pemeriksaan overlap dilakukan setelah penguncian profil, termasuk pembuatan bersamaan dan aktivasi ulang. Dua campaign diaktifkan untuk menu yang sama dengan tanggal bersinggungan ditolak dengan 409 CAMPAIGN_OVERLAP. Dua periode yang berbagi satu hari juga bertabrakan. Menu berbeda boleh bersamaan.
+- GET mengembalikan data.items dengan id, field POST, active dan status. active adalah sakelar pemilik. status efektif berupa scheduled, active, inactive atau ended. Database tetap memakai draft untuk nonaktif, active untuk diaktifkan, serta ended untuk yang diakhiri. Kedaluwarsa dihitung saat dibaca tanpa worker.
+- Hanya status efektif active boleh digunakan. Tanggal invoice dan tanggal aktual WIB harus masuk periode. Saat menerbitkan draft, validasi ulang status, periode, menu dan diskon. Perubahan yang membuat draft kedaluwarsa menghasilkan 409 STALE_DATA. Diskon manual menggantikan campaign. Invoice lama tetap menggunakan nilai saat terbit.
+
+### GET dan PATCH /api/v1/settings serta /api/v1/settings/tax
+
+GET settings memakai bentuk data GET profile. GET settings/tax mengembalikan tax_enabled, tax_pct dan tax_name. PATCH settings mendukung name, business_phone, address, invoice_prefix dan pengaturan pajak dalam satu transaksi. PATCH settings/tax khusus tax_enabled dan tax_pct. Respons PATCH berisi pengaturan pajak terkini. Muat ulang profil setelah sukses.
+
+~~~json
+{"name":"Kedai Mochi","invoice_prefix":"INV","tax_enabled":true,"tax_pct":11.25}
+~~~
+
+Tarif angka 0–100 persen dengan maksimal dua desimal. Jika invoice baru tidak menyertakan objek tax, backend memakai default profil. Kirim `{"tax":{"enabled":false}}` untuk menonaktifkan pada satu invoice. Dasar pajak adalah nilai sesudah diskon per item. Bulatkan ke rupiah terdekat, setengah ke atas. Perubahan default tidak menghitung ulang draft atau invoice tersimpan.
+
+### GET /api/v1/audit-logs
+
+Contoh `GET /api/v1/audit-logs?page=1&limit=20&start_date=2027-01-01&end_date=2027-01-31&action=POST%20campaigns`.
+
+- Hanya baca untuk pemilik profil. Filter action sama persis dan tanggal WIB inklusif. page minimal 1. limit default 20, rentang 1–100. Urut terbaru lalu ID untuk hasil stabil.
+- data memuat items, page, limit, total_items, total_pages. Setiap baris hanya berisi id, actor, source, action, detail dan created_at. Detail merangkum jenis entitas dan hasil. Jangan tampilkan payload sebelum/sesudah, alasan internal, token, kredensial atau trace_id.

@@ -55,3 +55,11 @@ Implementasi frontend mengikuti token dari `MOBILE-DESIGN-SYSTEM-AND-PROMPTS-INV
 ## Invoice dan kwitansi v1
 
 Kirim issueNow=false ke POST /invoices/drafts, langsung lunas ke POST /invoices/cash-sale dan terbit langsung ke POST /invoices. Kirim price_version serta sumber diskon. Gunakan ID kwitansi untuk PDF. Unduh PDF dengan Bearer JWT tanpa token di URL. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).
+
+## Integrasi campaign dan pengaturan
+
+- Gunakan [kontrak campaign, pengaturan dan audit](api-requirements.md#campaign-pengaturan-dan-audit-v1). Invoice dan simulasi HPP memilih satu campaign sesuai tanggal WIB. Jika hasil ambigu, jangan pilih otomatis. Form tetap terbuka saat backend menolak promo.
+- Tema terang/gelap tersimpan di browser melalui invoa.theme. Jika penyimpanan browser dibatasi, tema berlaku selama sesi React. Tema tidak dikirim ke API.
+- Simpan pengaturan usaha dan pajak melalui satu PATCH settings. Di mode API, kolom pemilik, kota, NPWP dan rekening yang belum memiliki kontrak tulis dinonaktifkan. Mode demo tetap terpisah.
+- Audit dimuat saat membuka pengaturan. Pencarian teks, filter sumber dan unduhan CSV mengikuti halaman aktif. Filter action dan rentang tanggal tersedia pada API. Sumber system ditampilkan sebagai SYSTEM.
+- Raka memeriksa relasi campaign_items, harga satuan, periode WIB dan nilai pajak tersimpan. Kia memeriksa akses pemilik, informasi yang dikembalikan audit, replay dan konflik bersamaan. Salma memeriksa status campaign pada HPP dan invoice serta pemuatan ulang pengaturan.
