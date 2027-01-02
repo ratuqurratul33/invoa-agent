@@ -136,6 +136,14 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     }
     assert!(count >= 50);
     let b = client("user_b");
+    for (issuer, expires) in [(ISSUER, 2000), ("https://wrong.invalid", 4102444800u64)] {
+        let token=encode(&Header::new(Algorithm::RS256),&json!({"iss":issuer,"sub":"user_a","sid":"sess_a","azp":ORIGIN,"nbf":1000,"exp":expires}),&signing).unwrap();
+        let invalid = Client {
+            app: app.clone(),
+            token,
+        };
+        invalid.call("GET", "session", "", Value::Null, 401).await;
+    }
     let agent = "/api/agent/drafts";
     let request = json!({"prompt":"beli gula","source":"AI"});
     a.call("POST", agent, "", request.clone(), 400).await;
@@ -877,7 +885,7 @@ async fn business_flow(pool: &sqlx::PgPool, b: &Client) -> Result<(), sqlx::Erro
             "POST",
             "partners",
             "flow-partner",
-            json!({"name":"Mitra","role":"both"}),
+            json!({"name":"Mitra","role":"both","address":"Bogor","note":"Tes","email":"t@example.invalid"}),
             200,
         )
         .await["data"]["id"]
@@ -1011,6 +1019,41 @@ async fn business_flow(pool: &sqlx::PgPool, b: &Client) -> Result<(), sqlx::Erro
         .await;
     assert_eq!(summary["data"]["received_revenue_rp"], 450000);
     assert_eq!(summary["data"]["total_expenses_rp"], 250000);
+    assert_eq!(summary["data"]["total_cash_rp"], 1200000);
+    assert_eq!(summary["data"]["net_cash_flow_rp"], 200000);
+    assert_eq!(summary["data"]["invoices"]["outstanding_rp"], 0);
+    let accounts = b.call("GET", "cash-accounts", "", Value::Null, 200).await;
+    assert!(accounts["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["id"] == "flow" && v["balance_rp"] == 1200000));
+    let stock = b.call("GET", "ingredients", "", Value::Null, 200).await;
+    assert!(stock["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["id"] == ing && v["stock_base"].as_f64() == Some(700.0)));
+    b.call(
+        "PATCH",
+        "partners",
+        "clear",
+        json!({"id":buyer,"address":"","note":"","email":""}),
+        200,
+    )
+    .await;
+    let partners = b.call("GET", "partners", "", Value::Null, 200).await;
+    let partner = partners["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == buyer)
+        .unwrap();
+    for key in ["email", "address", "note"] {
+        assert!(partner.get(key).is_none());
+    }
+    b.call("GET", "search?q=TEPUNG&profile_id=a", "", Value::Null, 400)
+        .await;
     assert!(
         sqlx::query_scalar::<_, bool>("SELECT stock_base=700 FROM ingredients WHERE id=$1")
             .bind(ing.as_str().unwrap())
