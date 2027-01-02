@@ -96,3 +96,82 @@ mod tests {
         }
     }
 }
+
+// The model call has its own quota after idempotency replay in agent/lifecycle.rs.
+#[derive(Clone)]
+pub(crate) struct Limits([invoa_agent_security::guard::RateLimiter; 5]);
+impl Limits {
+    pub(crate) fn new(values: [usize; 5]) -> Self {
+        Self(values.map(|v| {
+            invoa_agent_security::guard::RateLimiter::new(v, std::time::Duration::from_secs(60))
+        }))
+    }
+    pub(crate) fn configured() -> Self {
+        Self::new(
+            [
+                ("API", 120),
+                ("MUTATION", 60),
+                ("OCR", 10),
+                ("CSV", 10),
+                ("EXPORT", 10),
+            ]
+            .map(|(name, default)| {
+                std::env::var(format!("{name}_REQUESTS_PER_MINUTE"))
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|v| *v > 0)
+                    .unwrap_or(default)
+            }),
+        )
+    }
+    fn allow(&self, sub: &str, path: &str, read: bool) -> bool {
+        let group = match path {
+            "/api/v1/ocr/receipts" => 2,
+            "/api/v1/imports/csv/preview" => 3,
+            "/api/v1/reports/cash-flow/export" => 4,
+            _ if read => 0,
+            _ => 1,
+        };
+        self.0[group].check(sub).is_ok()
+    }
+}
+pub(crate) async fn limit(
+    State(limits): State<Limits>,
+    Extension(id): Extension<Uuid>,
+    Extension(session): Extension<auth::Session>,
+    path: axum::extract::MatchedPath,
+    req: Request,
+    next: Next,
+) -> Result<Response, errors::Failure> {
+    if !limits.allow(
+        &session.sub,
+        path.as_str(),
+        matches!(
+            *req.method(),
+            axum::http::Method::GET | axum::http::Method::HEAD
+        ),
+    ) {
+        return Err(errors::failure(
+            id,
+            StatusCode::TOO_MANY_REQUESTS,
+            "RATE_LIMITED",
+            "Terlalu banyak permintaan. Coba kembali dalam satu menit.",
+        ));
+    }
+    Ok(next.run(req).await)
+}
+#[test]
+fn independent_quotas_by_subject_and_operation() {
+    let limits = Limits::new([1; 5]);
+    for (path, read) in [
+        ("/api/v1/profile", true),
+        ("/api/v1/profile", false),
+        ("/api/v1/ocr/receipts", false),
+        ("/api/v1/imports/csv/preview", false),
+        ("/api/v1/reports/cash-flow/export", true),
+    ] {
+        assert!(limits.allow("a", path, read));
+        assert!(!limits.allow("a", path, read));
+        assert!(limits.allow("b", path, read));
+    }
+}

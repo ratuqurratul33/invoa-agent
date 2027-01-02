@@ -68,13 +68,14 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         EncodingKey::from_rsa_pem(private.to_pkcs8_pem(LineEnding::LF).unwrap().as_bytes())
             .unwrap();
     let verifier = Verifier::new(ISSUER, ORIGIN, &public).unwrap();
-    let app = crate::routes::router(
+    let app = crate::routes::limited_router(
         vec![ORIGIN.parse().unwrap()],
         AppState {
             imports: Some(crate::imports::test_adapters(&name)),
             pool: Some(pool.clone()),
             verifier: Some(verifier),
         },
+        crate::middleware::Limits::new([500;5]),
     );
     let client = |sub: &str| {
         let now = std::time::SystemTime::now()

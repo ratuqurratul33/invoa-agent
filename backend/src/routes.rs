@@ -11,6 +11,14 @@ use tower_http::cors::CorsLayer;
 use crate::state::AppState;
 
 pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
+    limited_router(origins, state, crate::middleware::Limits::configured())
+}
+
+pub(crate) fn limited_router(
+    origins: Vec<HeaderValue>,
+    state: AppState,
+    limits: crate::middleware::Limits,
+) -> Router {
     let protected = Router::new()
         .merge(crate::master_data::router())
         .merge(crate::reports::router())
@@ -21,6 +29,10 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::middleware::resolve_profile,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            limits,
+            crate::middleware::limit,
         ))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
