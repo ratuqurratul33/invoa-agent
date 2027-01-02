@@ -43,8 +43,10 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           export DATABASE_URL_UNPOOLED="$TEST_DB"
+          npm run db:preflight
           npm run db:migrate
           npm run db:seed
+          npm run db:preflight
           npm run db:verify
           docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc -f /tmp/demo.dump postgres
           docker exec "$PG_CONTAINER" createdb -U postgres restore_smoke
