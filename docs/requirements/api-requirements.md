@@ -175,20 +175,43 @@ Response:
 {
   "success": true,
   "data": {
-    "draft_id": "draft_purchase_001",
-    "version": 1,
-    "status": "PENDING_APPROVAL",
-    "action": "PURCHASE",
-    "summary": {
-      "ingredient": "Gula Pasir",
+    "kind": "draft",
+    "draft": {
+      "id": "draft_purchase_001",
+      "version": 1,
+      "status": "awaiting_approval",
+      "action": "prepare_purchase_draft",
+      "title": "Pembelian bahan",
+      "summary": "2026-12-26 · Kas Tunai · 10 kg Gula Pasir · Rp175000",
+      "amount_rp": 175000,
       "quantity": 10,
-      "total_rp": 175000,
-      "cash_before_rp": 1000000,
-      "cash_after_rp": 825000
-    },
-    "requires_confirmation": true
+      "unit": "kg",
+      "impact": {
+        "cash_before_rp": 1000000,
+        "cash_after_rp": 825000,
+        "stock_before_base": 5000,
+        "stock_after_base": 15000,
+        "stock_unit": "g",
+        "requires_separate_hpp_approval": true
+      },
+      "steps": [
+        {
+          "tool": "prepare_purchase_draft",
+          "label": "Validasi transaksi",
+          "source": "Database profil aktif",
+          "status": "done"
+        }
+      ],
+      "payload": {
+        "cash_account": "cash_001",
+        "ingredient_id": "ing_001",
+        "quantity": 10,
+        "unit": "kg",
+        "total_price_rp": 175000
+      }
+    }
   },
-  "message": "Draft menunggu persetujuan",
+  "message": "Berhasil.",
   "request_id": "req_agent_001"
 }
 ```
@@ -294,7 +317,7 @@ POST /api/agent/drafts/{id}/approve
 POST /api/agent/drafts/{id}/cancel
 ```
 
-Semua aksi draft memerlukan JWT Clerk yang valid, `profile_id` dari sesi, versi draft, dan `Idempotency-Key` untuk aksi mutasi. Draft hanya mengubah database setelah `approve` berhasil.
+Semua aksi draft memerlukan JWT Clerk yang valid, `profile_id` dari sesi, dan `Idempotency-Key`. Server membuat draft pada versi 1. Revisi, persetujuan dan pembatalan wajib menyertakan `expected_version`. Pembuatan dan revisi menyimpan pratinjau, audit dan hasil replay. Kas, stok dan transaksi bisnis hanya berubah setelah persetujuan berhasil. Lihat [kontrak implementasi Agent](agent-integration.md).
 
 Agent harus membedakan `customer` dan `supplier`: pencarian customer digunakan untuk invoice, sedangkan supplier digunakan untuk pembelian atau pengeluaran.
 
