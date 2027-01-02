@@ -236,6 +236,11 @@ export function ExpensesPage() {
   async function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaveError("");
+    if (remote && kind === "purchase" && receiptNumber.trim()) {
+      if (!supplierId) return setSaveError("Pilih supplier untuk nomor bon ini.");
+      if (new TextEncoder().encode(receiptNumber.trim()).length > 64 || /[\x00-\x1F\x7F]/.test(receiptNumber))
+        return setSaveError("Nomor bon maksimal 64 byte dan tidak boleh berisi karakter kontrol.");
+    }
     const res = await recordExpense({
       kind,
       title:

@@ -707,3 +707,8 @@ test("Agent retries keep the original key, a fresh action gets a new key", async
     assert.notEqual(keys[1], keys[2]);
   }
 });
+
+test("duplicate supplier receipts retain their own API error", async () => {
+  const api = client(() => Response.json({ success: false, errors: [{ code: "DUPLICATE_RECEIPT" }] }, { status: 409 }));
+  await assert.rejects(api.write("purchases", { supplier_id: "s", receipt_number: "BON1" }), { code: "DUPLICATE_RECEIPT" });
+});

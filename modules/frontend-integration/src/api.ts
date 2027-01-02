@@ -10,6 +10,7 @@ export type ApiConfig = {
 
 const messages = {
   ...sharedMessages,
+  DUPLICATE_RECEIPT: "Nomor bon sudah digunakan untuk supplier ini. Periksa daftar pembelian.",
   OCR_UNAVAILABLE: "Pembaca bon belum tersedia. Gunakan input manual.",
   NEEDS_CORRECTION: "Periksa kembali data dan akun kas yang dipilih.",
   CAMPAIGN_OVERLAP: "Periode campaign untuk menu ini bertabrakan. Pilih tanggal lain atau nonaktifkan promo sebelumnya.",
