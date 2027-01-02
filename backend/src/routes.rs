@@ -13,6 +13,7 @@ use crate::state::AppState;
 pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
     let protected = Router::new()
         .merge(crate::master_data::router())
+        .merge(crate::reports::router())
         .route("/api/v1/session", get(crate::master_data::session))
         .route("/api/v1/profile", get(crate::master_data::profile))
         .route_layer(middleware::from_fn_with_state(

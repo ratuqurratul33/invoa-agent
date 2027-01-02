@@ -1,5 +1,6 @@
 mod config;
 mod invoices;
+mod reports;
 mod transaction;
 mod database;
 mod errors;

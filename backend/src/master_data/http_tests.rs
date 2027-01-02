@@ -367,6 +367,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         .await?,
         1
     );
+    reports_flow(&pool, &a, &b).await?;
     sqlx::query("UPDATE users SET clerk_user_id='user_new' WHERE id='u'")
         .execute(&pool)
         .await?;
@@ -513,3 +514,70 @@ async fn inventory_flow(
 #[path = "../invoices/integration.rs"]
 mod invoice_tests;
 use invoice_tests::invoice_flow;
+
+async fn reports_flow(pool: &sqlx::PgPool, a: &Client, b: &Client) -> Result<(), sqlx::Error> {
+    let range = "start_date=2030-05-01&end_date=2030-05-01";
+    let summary = format!("dashboard/summary?{range}");
+    let get = |path: &'static str| a.call("GET", path, "", Value::Null, 400);
+    get("dashboard/summary?start_date=2026-02-30").await;
+    get("dashboard/summary?start_date=2026-01-02&end_date=2026-01-01").await;
+    get("reports/cash-flow/export?format=xls").await;
+    get("notifications?profile_id=b").await;
+    let empty = b.call("GET", &summary, "", Value::Null, 200).await;
+    assert_eq!(empty["data"]["received_revenue_rp"], 0);
+    let d = a.call("GET", &summary, "", Value::Null, 200).await;
+    assert_eq!(d["data"]["received_revenue_rp"], 500);
+    assert_eq!(d["data"]["cash_flow"].as_array().unwrap().len(), 7);
+    assert_eq!(d["data"]["cash_flow"][6]["cash_in_rp"], 500);
+    sqlx::raw_sql("INSERT INTO cash_accounts(id,profile_id,name,opening_balance_rp,balance_rp,opening_balance_date)
+ VALUES ('export','a','=test',1000,900,'2030-04-01');
+ INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,occurred_at,notes)
+ VALUES ('open','a','export','in',1000,'opening_balance','export','2030-04-01T01:00Z',NULL),
+ ('out','a','export','out',100,'adjustment','adj','2030-05-01T01:00Z',' +SUM(1)');
+ UPDATE ingredients SET minimum_base=stock_base WHERE id='z';").execute(pool).await?;
+    let alerts = a.call("GET", "notifications", "", Value::Null, 200).await;
+    assert!(alerts["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["ref_id"] == "z"));
+    let path = format!("reports/cash-flow?cash_account_id=export&{range}");
+    b.call("GET", &path, "", Value::Null, 404).await;
+    let v = a.call("GET", &path, "", Value::Null, 200).await;
+    assert_eq!(v["data"]["opening_balance_rp"], 1000);
+    assert_eq!(v["data"]["net_cash_flow_rp"], -100);
+    assert_eq!(v["data"]["closing_balance_rp"], 900);
+    let opened = a
+        .call(
+            "GET",
+            "reports/cash-flow?cash_account_id=export&start_date=2030-03-01&end_date=2030-05-01",
+            "",
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(opened["data"]["opening_balance_rp"], 0);
+    assert_eq!(opened["data"]["new_account_balance_rp"], 1000);
+    assert_eq!(opened["data"]["cash_in_rp"], 0);
+    assert_eq!(opened["data"]["closing_balance_rp"], 900);
+    for ext in ["csv", "pdf"] {
+        let url = format!("reports/cash-flow/export?cash_account_id=export&{range}&format={ext}");
+        b.call("GET", &url, "", Value::Null, 404).await;
+        let req = Request::builder()
+            .uri(format!("/api/v1/{url}"))
+            .header("authorization", format!("Bearer {}", a.token))
+            .body(Body::empty())
+            .unwrap();
+        let res = a.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.headers()["cache-control"], "private, no-store");
+        let body = to_bytes(res.into_body(), 2_000_000).await.unwrap();
+        if ext == "csv" {
+            let csv = std::str::from_utf8(&body).unwrap();
+            assert!(csv.contains("'=test") && csv.contains("' +SUM(1)"));
+        } else {
+            assert!(body.starts_with(b"%PDF-"));
+        }
+    }
+    Ok(())
+}

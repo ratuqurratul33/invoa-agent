@@ -1,5 +1,5 @@
 mod input;
-mod pdf;
+pub(crate) mod pdf;
 mod read;
 mod service;
 use crate::transaction::{Error, Outcome};

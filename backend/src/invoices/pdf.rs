@@ -2,7 +2,7 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
 use serde_json::Value;
 use time::{Date, Month};
 
-fn money(n: i64) -> String {
+pub(crate) fn money(n: i64) -> String {
     let s = n.to_string();
     let mut result = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -61,13 +61,13 @@ fn name(number: &str, date: &str, receipt: bool) -> String {
     let suffix = day(date).map(label).unwrap_or_default();
     format!("{kind}_{short}_{suffix}.pdf")
 }
-fn line(c: &mut Content, x: f32, y: f32, w: f32) {
+pub(crate) fn line(c: &mut Content, x: f32, y: f32, w: f32) {
     c.set_fill_rgb(0.77, 0.81, 0.84)
         .rect(x, 842. - y, w, 0.65)
         .fill_nonzero();
     dark(c);
 }
-fn text(c: &mut Content, x: f32, y: f32, size: f32, bold: bool, s: &str) {
+pub(crate) fn text(c: &mut Content, x: f32, y: f32, size: f32, bold: bool, s: &str) {
     let bytes: Vec<u8> = s
         .chars()
         .map(|ch| {
@@ -86,10 +86,10 @@ fn text(c: &mut Content, x: f32, y: f32, size: f32, bold: bool, s: &str) {
         .show(Str(&bytes))
         .end_text();
 }
-fn dark(c: &mut Content) {
+pub(crate) fn dark(c: &mut Content) {
     c.set_fill_rgb(0.13, 0.19, 0.26);
 }
-fn right(c: &mut Content, x: f32, y: f32, w: f32, s: &str, bold: bool) {
+pub(crate) fn right(c: &mut Content, x: f32, y: f32, w: f32, s: &str, bold: bool) {
     let units: f32 = s
         .chars()
         .map(|a| match a {
@@ -101,7 +101,7 @@ fn right(c: &mut Content, x: f32, y: f32, w: f32, s: &str, bold: bool) {
     let size = 9.5f32.min(w / units.max(1.));
     text(c, x - units * size, y, size, bold, s);
 }
-fn wrap(s: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(s: &str, width: usize) -> Vec<String> {
     let mut lines = vec![];
     let mut line = String::new();
     for word in s.split_whitespace() {
@@ -295,6 +295,13 @@ pub(super) fn render(v: &Value, receipt: bool) -> (String, Vec<u8>) {
         y += 23.;
     }
     pages.push(c);
+    (
+        name(number, date, receipt),
+        document(pages, "INVOA   /   Dokumen penjualan"),
+    )
+}
+
+pub(crate) fn document(pages: Vec<Content>, footer: &str) -> Vec<u8> {
     let mut pdf = Pdf::new();
     pdf.catalog(Ref::new(1)).pages(Ref::new(2));
     pdf.type1_font(Ref::new(3)).base_font(Name(b"Helvetica"));
@@ -308,14 +315,7 @@ pub(super) fn render(v: &Value, receipt: bool) -> (String, Vec<u8>) {
         let id = 5 + i as i32 * 2;
         dark(&mut page);
         line(&mut page, 36., 788., 523.);
-        text(
-            &mut page,
-            36.,
-            806.,
-            8.,
-            false,
-            "INVOA   /   Dokumen penjualan",
-        );
+        text(&mut page, 36., 806., 8., false, footer);
         text(
             &mut page,
             488.,
@@ -335,7 +335,7 @@ pub(super) fn render(v: &Value, receipt: bool) -> (String, Vec<u8>) {
         p.finish();
         pdf.stream(Ref::new(id + 1), &page.finish());
     }
-    (name(number, date, receipt), pdf.finish())
+    pdf.finish()
 }
 #[test]
 fn synthetic_documents() {
