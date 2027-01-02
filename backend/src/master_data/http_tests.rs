@@ -77,7 +77,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         AppState {
             imports: Some(crate::imports::test_adapters(&name)),
             pool: Some(pool.clone()),
-            verifier: Some(verifier),
+            verifier: Some(verifier.clone()),
         },
         crate::middleware::Limits::new([500; 5]),
     );
@@ -93,6 +93,24 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         }
     };
     let a = client("user_a");
+    let isolated = Client {
+        token: a.token.clone(),
+        app: crate::routes::limited_router(
+            vec![],
+            AppState {
+                pool: Some(pool.clone()),
+                verifier: Some(verifier),
+                imports: None,
+            },
+            crate::middleware::Limits::new([1; 5]),
+        ),
+    };
+    isolated.call("GET", "session", "", Value::Null, 200).await;
+    assert_eq!(
+        isolated.call("GET", "profile", "", Value::Null, 429).await["errors"][0]["code"],
+        "RATE_LIMITED"
+    );
+    drop(isolated);
     // The matrix is also an executable route manifest. This checks method and auth, not business results.
     let mut count = 0;
     for line in include_str!("../../../docs/requirements/endpoint-matrix.md")
@@ -1011,6 +1029,46 @@ async fn business_flow(pool: &sqlx::PgPool, b: &Client) -> Result<(), sqlx::Erro
     purchase["items"][0]["total_price_rp"] = json!(2250000);
     race(b, "purchases", &purchase).await;
     assert_eq!(balance().await?, 0);
+    b.call(
+        "PATCH",
+        "menus",
+        "disable",
+        json!({"id":menu,"active":false}),
+        200,
+    )
+    .await;
+    b.call(
+        "POST",
+        &format!("menus/{}/hpp-approval", menu.as_str().unwrap()),
+        "inactive",
+        json!({"approval_type":"selling_price","selling_price_rp":170000,"expected_version":1}),
+        404,
+    )
+    .await;
+    // A separate writer inserts a purchase before the role change can acquire its row lock.
+    sqlx::query(
+        "INSERT INTO partners(id,profile_id,name,role) VALUES ('locked','b','Locked','both')",
+    )
+    .execute(pool)
+    .await?;
+    let mut writer = pool.begin().await?;
+    sqlx::query("INSERT INTO purchases(id,profile_id,cash_account_id,supplier_id,purchase_date,total_rp) VALUES ('pending','b','flow','locked',current_date,1)").execute(&mut *writer).await?;
+    let finish = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        writer.commit().await
+    };
+    let (result, commit) = tokio::join!(
+        b.call(
+            "PATCH",
+            "partners",
+            "role-race",
+            json!({"id":"locked","role":"customer"}),
+            409
+        ),
+        finish
+    );
+    commit?;
+    assert_eq!(result["errors"][0]["code"], "IN_USE");
     Ok(())
 }
 

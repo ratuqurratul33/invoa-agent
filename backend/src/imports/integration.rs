@@ -180,6 +180,24 @@ pub(super) async fn flow(pool: &sqlx::PgPool, a: &Client, b: &Client) -> Result<
         .unwrap()
         .iter()
         .any(|r| r["source"] == "ocr" && r["receipt_number"] == "TBJ-20261224-01"));
+    let duplicate=a.call("POST","purchases","same-ocr",json!({"supplier_id":"sup-import","receipt_number":" tbj-20261224-01 ","date":"2026-12-24","cash_account_id":"import-cash","items":[{"ingredient_id":"sugar-import","qty_base":50,"total_price_rp":500}]}),409).await;
+    assert_eq!(duplicate["errors"][0]["code"], "DUPLICATE_RECEIPT");
+    assert_eq!(balance().await?, 323500);
+    let repeat = upload(a, "repeat-ocr", "ocr", png.get_ref(), 200).await;
+    let patch = json!({"id":repeat["id"],"expected_version":1,"patch":{"supplier_id":"sup-import","ingredient_id":"sugar-import","unit":"kg","quantity_scaled":10000,"total_price_rp":175000}});
+    a.call("PATCH", "ocr/receipts", "repeat-edit", patch, 200)
+        .await;
+    let repeated = a
+        .call(
+            "POST",
+            &format!("ocr/receipts/{}/confirm", repeat["id"].as_str().unwrap()),
+            "repeat-confirm",
+            json!({"expected_version":2}),
+            409,
+        )
+        .await;
+    assert_eq!(repeated["errors"][0]["code"], "DUPLICATE_RECEIPT");
+    assert_eq!(balance().await?, 323500);
     let d = upload(a, "receipt-2", "ocr", png.get_ref(), 200).await;
     a.call(
         "POST",

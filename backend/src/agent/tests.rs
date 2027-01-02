@@ -156,12 +156,23 @@ async fn approval_flow() {
                 continue;
             }
             "stale" => {
-                sqlx::query("UPDATE cash_accounts SET balance_rp=1")
-                    .execute(&pool)
+                let mut manual = pool.begin().await.unwrap();
+                sqlx::query("SELECT id FROM business_profiles WHERE id='a' FOR NO KEY UPDATE")
+                    .execute(&mut *manual)
                     .await
                     .unwrap();
+                let expense=crate::master_data::cash::parse(&json!({"cash_account_id":"c","title":"Biaya","amount_rp":1,"date":"2026-12-12"})).unwrap();
+                crate::master_data::cash::record(&mut manual, "a", expense, "manual")
+                    .await
+                    .unwrap();
+                let release = async {
+                    tokio::task::yield_now().await;
+                    manual.commit().await.unwrap()
+                };
+                let (approval, ()) =
+                    tokio::join!(async { run!("approve", id, k, first.clone()) }, release);
                 assert!(matches!(
-                    run!("approve", id, k, first.clone()),
+                    approval,
                     Err(Error::Rejected(S::CONFLICT, "STALE_DATA", _))
                 ));
                 continue;
