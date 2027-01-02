@@ -256,6 +256,7 @@ interface AppContextValue {
   togglePartnerActive: (id: string) => MaybeAsync<void | boolean>;
 
   createInvoice: (input: CreateInvoiceInput) => MaybeAsync<{ ok: boolean; message: string; invoice?: Invoice }>;
+  deliverInvoice?: (invoiceId:string) => Promise<boolean>;
   issueInvoice: (invoiceId: string) => MaybeAsync<{ ok: boolean; message: string }>;
   payInvoice: (invoiceId: string, accountId: string) => MaybeAsync<{ ok: boolean; message: string; receipt?: Receipt }>;
   cancelInvoice: (invoiceId: string) => MaybeAsync<{ ok: boolean; message: string }>;

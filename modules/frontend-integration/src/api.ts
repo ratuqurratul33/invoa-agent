@@ -150,7 +150,7 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30
       const body = JSON.stringify({ expected_version: ref.version });
       return json(path, { method: "POST", body }, decode, `${ref.id}:v${ref.version}`);
     },
-    async pdf(path: string, signal?: AbortSignal) {
+    async pdf(path: string, signal?: AbortSignal, filename?: (name: string) => void) {
       return request(path, { method: "GET", signal }, async (response) => {
         const blob = await response.blob();
         if (
@@ -159,6 +159,8 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30
         ) {
           throw new ApiFailure("INVALID_RESPONSE");
         }
+        const name = response.headers.get("Content-Disposition")?.match(/filename="([A-Za-z0-9_ -]+\.pdf)"/i)?.[1];
+        if (name) filename?.(name);
         return blob;
       });
     },

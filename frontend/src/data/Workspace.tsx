@@ -153,12 +153,19 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         createInvoice: (x) =>
           save(() =>
             api.write(
-              "invoices",
+              x.cashSaleAccountId ? "invoices/cash-sale" : x.issueNow ? "invoices" : "invoices/drafts",
               {
                 customer_id: x.customerId,
+                ...(x.cashSaleAccountId ? {
+                  cash_account_id: x.cashSaleAccountId,
+                  payment_method: paymentMethodForAccount(s.cashAccounts.find(a=>a.id===x.cashSaleAccountId)?.type),
+                } : {}),
                 due_at: new Date(x.dueDate + "T23:59:59+07:00").toISOString(),
                 items: x.lines.map((l) => ({
                   menu_id: l.menuId,
+                  price_version: l.priceVersion,
+                  discount_source: l.discountSource,
+                  campaign_id: l.discountSource === "campaign" ? l.campaignId : undefined,
                   quantity: l.qty,
                   unit_price_rp: l.unitPriceRp,
                   discount_rp:
@@ -183,7 +190,8 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
             ),
           ),
         cancelInvoice: (id) => save(() => api.write("invoices/" + segment(id) + "/cancel", {})),
-        issueInvoice: () => ({ ok: false, message: "Rute penerbitan belum tersedia." }),
+        issueInvoice: (id) => save(() => api.write("invoices/" + segment(id) + "/issue", {})),
+        deliverInvoice: (id) => change("invoices/" + segment(id) + "/deliver", {}),
         addPartner: async (x) => {
           const res = await save(() => api.write("partners", partnerPayload(x)));
           const id = res.result?.id ?? res.result?.partner_id;

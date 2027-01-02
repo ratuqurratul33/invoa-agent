@@ -91,6 +91,7 @@ export interface RecipeLine {
 }
 
 export interface MenuItem {
+  priceVersion?: number;
   id: string;
   name: string;
   batchPortions: number;
@@ -101,6 +102,8 @@ export interface MenuItem {
 }
 
 export interface InvoiceLine {
+  priceVersion?: number;
+  campaignId?: string;
   menuId: string;
   name: string;
   qty: number;
@@ -111,6 +114,7 @@ export interface InvoiceLine {
 }
 
 export interface Invoice {
+  deliveredAt?: string;
   id: string;
   number: string;
   customerId: string;

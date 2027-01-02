@@ -574,3 +574,16 @@ test("partnerPayload strips unsupported UI fields for strict backend validation 
   assert.equal(paymentMethodForAccount("ewallet"), "EWALLET");
   assert.equal(paymentMethodForAccount(undefined), "TUNAI");
 });
+
+test("invoice download keeps the server filename and uses authenticated PDF requests", async () => {
+  const expected = "INV_SAL_INV_2026_0053_Sabtu 12 Des.pdf";
+  const api = client((url, init) => {
+    assert.equal(url,"https://example.test/api/v1/invoices/demo/pdf");
+    assert.equal(init.headers.get("Authorization"),"Bearer test");
+    return new Response("%PDF-1.7", {headers:{"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="'+expected+'"'}});
+  });
+  let name;
+  const blob = await api.http.pdf("/api/v1/invoices/demo/pdf",undefined,n=>{name=n});
+  assert.equal(name,expected);
+  assert.equal(blob.type,"application/pdf");
+});

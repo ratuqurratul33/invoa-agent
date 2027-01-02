@@ -57,6 +57,7 @@ const ingredient = z.object({
   active: bool,
 });
 const menu = z.object({
+  priceVersion: z.int().positive().optional(),
   id,
   name: id,
   batchPortions: num.positive(),
@@ -97,6 +98,10 @@ const invoice = z.object({
   status: invoiceStatus,
   isHistorical: bool,
   receiptId: id.optional(),
+  deliveredAt: id.optional(),
+  receiptNumber: id.optional(),
+  paidAt: id.optional(),
+  accountName: id.optional(),
   cashAccountId: id.optional(),
   createdAt: id,
 });
@@ -299,7 +304,11 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     invoices,
     expenses,
     auditLogs,
-    receipts: [],
+    receipts: invoices.flatMap(i => i.receiptId && i.receiptNumber && i.paidAt && i.cashAccountId && i.accountName ? [{
+      id:i.receiptId, number:i.receiptNumber, invoiceId:i.id, invoiceNumber:i.number,
+      customerName:i.customerName, accountId:i.cashAccountId, accountName:i.accountName,
+      amountRp:i.totalRp, paidAt:i.paidAt,
+    }] : []),
     priceHistory: [],
     stockMovements: [],
   };
