@@ -62,6 +62,9 @@ impl<'a> PostgresImportStore<'a> {
     }
 
     pub fn context(&mut self) -> Result<ProfileContext> {
+        if self.cash.is_empty() {
+            return Err(invalid());
+        }
         let mut tx = self
             .db
             .build_transaction()
@@ -85,6 +88,9 @@ impl<'a> PostgresImportStore<'a> {
     // Serialize confirmations for one business, including the replay check.
     fn begin(&mut self, channel: &str, key: &str) -> Result<Sink<'_>> {
         crate::error::validate_idempotency_key(key)?;
+        if self.cash.is_empty() {
+            return Err(invalid());
+        }
         let mut tx = self.db.transaction()?;
         let p = self.profile;
         if tx
@@ -141,6 +147,7 @@ impl<'a> PostgresImportStore<'a> {
             snapshot(&mut tx, p, self.cash)?
         };
         Ok(Sink {
+            api_ledger: false,
             tx,
             ctx,
             owner: self.owner,
@@ -163,6 +170,7 @@ impl<'a> PostgresImportStore<'a> {
 }
 
 struct Sink<'a> {
+    api_ledger: bool,
     tx: Transaction<'a>,
     ctx: ProfileContext,
     owner: &'a str,
@@ -185,7 +193,7 @@ fn snapshot(tx: &mut Transaction<'_>, p: &str, cash: &str) -> Result<ProfileCont
             balance_rp: r.get(2),
         });
     }
-    if ctx.find_cash_account(cash).is_none() {
+    if !cash.is_empty() && ctx.find_cash_account(cash).is_none() {
         return Err(invalid());
     }
     for r in tx.query(
@@ -252,6 +260,12 @@ impl Sink<'_> {
                 ErrorCode::InsufficientBalance,
                 "Saldo kas tidak cukup.",
             ));
+        }
+        if self.api_ledger {
+            let channel = if kind == "purchase" { "ocr" } else { "csv" };
+            self.tx.execute("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,occurred_at,source_channel)
+            VALUES(gen_random_uuid()::text,$1,$2,'out',$3,$4,$5,$6::text::date::timestamp AT TIME ZONE 'Asia/Jakarta',$7)",&[p,&account,&amount,&kind,&id,&date,&channel])?;
+            return Ok(());
         }
         self.tx.execute(
             "INSERT INTO cash_movements(id, profile_id, cash_account_id, direction, amount_rp,
@@ -380,4 +394,65 @@ impl PurchaseApprovalSink for Sink<'_> {
             &[&p,&self.owner,&id,&(d.version as i32),&json!({"draft":{"id":approved.id,"supplier_id":approved.supplier_id},"receipt":receipt}),&key])?;
         Ok(approved)
     }
+}
+
+/// Bridge for a caller that owns staging, replay and the outer transaction.
+/// Lock the authenticated business before reading the reviewed snapshot.
+pub fn import_context(
+    tx: &mut Transaction<'_>,
+    p: &str,
+    owner: &str,
+    cash: &str,
+) -> Result<ProfileContext> {
+    if tx
+        .query_opt(
+            "SELECT id FROM business_profiles WHERE id=$1 AND owner_user_id=$2 FOR UPDATE",
+            &[&p, &owner],
+        )?
+        .is_none()
+    {
+        return Err(OcrCsvError::forbidden_profile());
+    }
+    snapshot(tx, p, cash)
+}
+
+pub enum ReviewedImport<'a> {
+    Csv(&'a CsvImportPreview, &'a str),
+    Ocr(&'a OcrPurchaseDraft),
+}
+
+/// The savepoint cannot commit independently of the API claim and draft transition.
+pub fn confirm_in_transaction(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+    review: ReviewedImport<'_>,
+    version: u32,
+    key: &str,
+) -> Result<Value> {
+    let (p, cash) = match &review {
+        ReviewedImport::Csv(b, cash) => (&b.profile_id, cash.to_string()),
+        ReviewedImport::Ocr(d) => (&d.profile_id, d.cash_account_id.clone()),
+    };
+    if cash.is_empty()
+        && !matches!(review,ReviewedImport::Csv(b,_) if b.dataset!=CsvDataset::Expense)
+    {
+        return Err(invalid());
+    }
+    let ctx = import_context(tx, p, owner, &cash)?;
+    let mut sink = Sink {
+        api_ledger: true,
+        tx: tx.transaction()?,
+        ctx,
+        owner,
+        replay: None,
+    };
+    let response = match review {
+        ReviewedImport::Csv(b, _) => json!(confirm_csv_import(&mut sink, b, p, version, key)?),
+        ReviewedImport::Ocr(d) => {
+            let result = confirm_ocr_purchase(&mut sink, d, p, version, key)?;
+            json!({"id":result.draft.id,"version":result.draft.version,"status":result.draft.status})
+        }
+    };
+    sink.tx.commit()?;
+    Ok(response)
 }

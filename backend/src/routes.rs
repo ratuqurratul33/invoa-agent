@@ -14,6 +14,7 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
     let protected = Router::new()
         .merge(crate::master_data::router())
         .merge(crate::reports::router())
+        .merge(crate::imports::router())
         .route("/api/v1/session", get(crate::master_data::session))
         .route("/api/v1/profile", get(crate::master_data::profile))
         .route_layer(middleware::from_fn_with_state(
@@ -32,7 +33,10 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
             header::CONTENT_TYPE,
             HeaderName::from_static("idempotency-key"),
         ])
-        .expose_headers([HeaderName::from_static("x-request-id"),header::CONTENT_DISPOSITION]);
+        .expose_headers([
+            HeaderName::from_static("x-request-id"),
+            header::CONTENT_DISPOSITION,
+        ]);
     Router::new()
         .route("/health", get(crate::handlers::health))
         .merge(protected)
@@ -68,6 +72,7 @@ mod tests {
         let app = router(
             vec![origin.parse().unwrap()],
             AppState {
+                imports: None,
                 pool: None,
                 verifier: None,
             },
@@ -97,6 +102,7 @@ mod tests {
         let app = router(
             vec!["http://localhost:5173".parse().unwrap()],
             AppState {
+                imports: None,
                 pool: None,
                 verifier: None,
             },

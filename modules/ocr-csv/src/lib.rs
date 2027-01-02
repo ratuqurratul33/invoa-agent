@@ -38,4 +38,6 @@ pub use units::{
 #[cfg(feature = "postgres")]
 mod postgres_store;
 #[cfg(feature = "postgres")]
-pub use postgres_store::PostgresImportStore;
+pub use postgres_store::{
+    PostgresImportStore, ReviewedImport, confirm_in_transaction, import_context,
+};

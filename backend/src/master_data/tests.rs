@@ -7,6 +7,7 @@ use tower::ServiceExt;
 async fn reject_untrusted_profile_and_invalid_filters() {
     let app = router()
         .with_state(AppState {
+            imports:None,
             pool: None,
             verifier: None,
         })

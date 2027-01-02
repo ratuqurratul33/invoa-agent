@@ -1,17 +1,18 @@
 mod config;
-mod invoices;
-mod reports;
-mod transaction;
 mod database;
 mod errors;
 mod handlers;
+mod imports;
+mod invoices;
 mod master_data;
 mod middleware;
 mod models;
+mod reports;
 mod routes;
 mod schemas;
 mod services;
 mod state;
+mod transaction;
 
 use config::Config;
 use std::net::SocketAddr;
@@ -35,7 +36,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("DATABASE_URL kosong, hanya health check lokal");
     }
     let verifier = config.verifier()?;
-    let app = routes::router(config.origins, state::AppState { pool, verifier });
+    if let Some(db) = pool.clone() {
+        tokio::spawn(imports::expire(db));
+    }
+    let app = routes::router(
+        config.origins,
+        state::AppState {
+            pool,
+            verifier,
+            imports: config.database_url.map(imports::Adapters::new),
+        },
+    );
 
     let address = SocketAddr::from(([0, 0, 0, 0], config.server_port));
     let listener = tokio::net::TcpListener::bind(address).await?;

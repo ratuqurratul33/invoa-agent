@@ -71,6 +71,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     let app = crate::routes::router(
         vec![ORIGIN.parse().unwrap()],
         AppState {
+            imports: Some(crate::imports::test_adapters(&name)),
             pool: Some(pool.clone()),
             verifier: Some(verifier),
         },
@@ -369,6 +370,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         1
     );
     reports_flow(&pool, &a, &b).await?;
+    imports_tests::flow(&pool, &a, &b).await?;
     sqlx::query("UPDATE users SET clerk_user_id='user_new' WHERE id='u'")
         .execute(&pool)
         .await?;
@@ -789,3 +791,5 @@ async fn commerce_flow(
     .await;
     Ok(())
 }
+#[path = "../imports/integration.rs"]
+mod imports_tests;
