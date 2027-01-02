@@ -250,6 +250,80 @@ async function main() {
     return;
   }
 
+  if (cmd === "preflight") {
+    await withClient(async (client, target) => {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      const summary = { ingredients: 0, menu_items: 0, purchases: 0 };
+      const details = [];
+
+      const hasIngredients = await client.query(
+        "SELECT to_regclass('public.ingredients') IS NOT NULL AS ok",
+      );
+      if (hasIngredients.rows[0].ok) {
+        const res = await client.query(
+          `SELECT profile_id, LOWER(BTRIM(name)) AS norm_key, COUNT(*)::int AS cnt
+           FROM ingredients
+           GROUP BY 1, 2
+           HAVING COUNT(*) > 1
+           ORDER BY 1, 2`,
+        );
+        summary.ingredients = res.rowCount;
+        if (res.rowCount > 0) {
+          details.push(
+            `ingredients (${res.rowCount}): ${res.rows.map((r) => `${r.profile_id}/${r.norm_key} x${r.cnt}`).join(", ")}`,
+          );
+        }
+      }
+
+      const hasMenuItems = await client.query(
+        "SELECT to_regclass('public.menu_items') IS NOT NULL AS ok",
+      );
+      if (hasMenuItems.rows[0].ok) {
+        const res = await client.query(
+          `SELECT profile_id, LOWER(BTRIM(name)) AS norm_key, COUNT(*)::int AS cnt
+           FROM menu_items
+           GROUP BY 1, 2
+           HAVING COUNT(*) > 1
+           ORDER BY 1, 2`,
+        );
+        summary.menu_items = res.rowCount;
+        if (res.rowCount > 0) {
+          details.push(
+            `menu_items (${res.rowCount}): ${res.rows.map((r) => `${r.profile_id}/${r.norm_key} x${r.cnt}`).join(", ")}`,
+          );
+        }
+      }
+
+      const hasReceiptColumn = await client.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'purchases' AND column_name = 'receipt_number'`,
+      );
+      if (hasReceiptColumn.rowCount > 0) {
+        const res = await client.query(
+          `SELECT profile_id, supplier_id, LOWER(BTRIM(receipt_number)) AS norm_key, COUNT(*)::int AS cnt
+           FROM purchases
+           WHERE supplier_id IS NOT NULL AND receipt_number IS NOT NULL
+           GROUP BY 1, 2, 3
+           HAVING COUNT(*) > 1
+           ORDER BY 1, 2, 3`,
+        );
+        summary.purchases = res.rowCount;
+        if (res.rowCount > 0) {
+          details.push(
+            `purchases (${res.rowCount}): ${res.rows.map((r) => `${r.profile_id}/${r.supplier_id}/${r.norm_key} x${r.cnt}`).join(", ")}`,
+          );
+        }
+      }
+
+      await client.query("COMMIT");
+      if (details.length > 0) {
+        throw new CliError(`Preflight menemukan duplikat: ${details.join(" | ")}`);
+      }
+      console.log(`OK preflight clean on ${target}:`, summary);
+    });
+    return;
+  }
+
   if (cmd === "verify" || cmd === "schema") {
     await withClient(async (client, target) => {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -329,7 +403,7 @@ async function main() {
     return;
   }
 
-  throw new CliError(`Perintah tidak dikenal: ${cmd}. Gunakan check|schema|migrate|seed|reset|verify.`);
+  throw new CliError(`Perintah tidak dikenal: ${cmd}. Gunakan check|schema|preflight|migrate|seed|reset|verify.`);
 }
 
 main().catch((err) => {
