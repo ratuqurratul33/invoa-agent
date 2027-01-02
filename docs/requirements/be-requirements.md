@@ -46,3 +46,12 @@ Bagikan helper penerbitan serta pembayaran dengan cash-sale. Teruskan transaksi 
 ## Invoice dan kwitansi v1
 
 Gunakan transaksi dan replay bersama. Serialisasi penomoran per profil, kunci invoice sebelum transisi, lalu panggil apply_invoice_stock dari migration 0006. Generate PDF di Rust setelah pemeriksaan profil. Uji dua pembayaran bersamaan dan rollback langsung lunas. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).
+
+## Urutan implementasi backend setelah kas
+
+1. `feat/backend-dashboard-reports` mencakup dashboard, notifikasi dinamis, laporan arus kas, ekspor, dan pembayaran tagihan historis tanpa pemanggilan apply_invoice_stock.
+2. `feat/backend-campaigns-settings` melengkapi campaign, pengaturan pajak dan pembacaan audit untuk workspace React.
+3. `feat/backend-imports-integration` menyambungkan impor dan OCR.
+4. `feat/backend-agent-integration` menyambungkan alur persetujuan Agent sebelum uji gabungan.
+
+Raka memeriksa rekonsiliasi saldo awal, mutasi, penerimaan historis dan periode WIB. Kia memeriksa isolasi profil termasuk unduhan, replay, dan perlindungan CSV. Salma memeriksa kesamaan angka tampilan dan ekspor. Lihat [kontrak dashboard dan laporan](api-requirements.md#dashboard-dan-laporan-arus-kas-v1).

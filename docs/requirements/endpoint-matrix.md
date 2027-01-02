@@ -11,6 +11,8 @@ Acuan payload dan perilaku ada di [API requirements](api-requirements.md). Dafta
 | Profile | GET/PATCH | `/api/v1/profile` | Profil kedai dan pengaturan umum |
 | Dashboard | GET | `/api/v1/dashboard/summary` | S08–S12 |
 | Notifications | GET | `/api/v1/notifications` | Bell dan alert dashboard |
+| Laporan | GET | `/api/v1/reports/cash-flow` | Ringkasan dan rincian mutasi per periode dan akun |
+| Laporan | GET | `/api/v1/reports/cash-flow/export` | CSV atau PDF dari filter yang sama |
 | Search | GET | `/api/v1/search` | Pencarian mitra, invoice, bahan |
 | Cash | GET | `/api/v1/cash-accounts` | S47–S50 |
 | Cash | GET | `/api/v1/cash-accounts/{id}/movements` | Ledger kas |

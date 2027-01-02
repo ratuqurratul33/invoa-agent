@@ -244,6 +244,8 @@ POST /api/agent/drafts/{id}/approve
 | Profile | GET/PATCH | `/api/v1/profile` | Profil kedai dan pengaturan umum |
 | Dashboard | GET | `/api/v1/dashboard/summary` | S08–S12 |
 | Notifications | GET | `/api/v1/notifications` | Bell dan alert dashboard |
+| Laporan | GET | `/api/v1/reports/cash-flow` | Ringkasan dan rincian mutasi per periode dan akun |
+| Laporan | GET | `/api/v1/reports/cash-flow/export` | CSV atau PDF dari filter yang sama |
 | Search | GET | `/api/v1/search` | Pencarian mitra, invoice, bahan |
 | Cash | GET | `/api/v1/cash-accounts` | S47–S50 |
 | Cash | GET | `/api/v1/cash-accounts/{id}/movements` | Ledger kas |
@@ -322,7 +324,7 @@ Semua rute di bawah memakai prefix `/api/v1`. Semua POST memerlukan Bearer JWT d
 | POST /invoices/cash-sale | Payload pembuatan dan akun serta metode pembayaran | Setelah uang diterima, terbitkan dan bayar dalam satu transaksi. |
 | POST /invoices/{id}/cancel | {} | Draft atau unpaid sebelum diserahkan. Pulihkan stok dari mutasi asli jika sudah terbit. |
 
-Invoice historis hanya dibaca. Pembuatan draft manual terpisah dari draft AI. Pengeditan draft tersimpan belum ditetapkan. Kirim waktu ISO 8601 dengan offset. Tanggal bisnis mengikuti Asia/Jakarta. Jatuh tempo minimal tanggal terbit. Langsung lunas jatuh tempo saat terbit. Nomor per usaha dan bulan, misalnya INV-202701-0001 (prefix profil) dan KWT-202701-0001. Nomor batal tidak didaur ulang.
+Invoice historis hanya dibaca kecuali pelunasan penuh invoice `unpaid`. Pertahankan `is_historical`, catat pembayaran baru, mutasi masuk, saldo, kwitansi dan status `paid` secara atomik. Jangan jalankan penerbitan atau perubahan stok. Invoice yang sudah lunas saat impor tidak memicu pembayaran. Pembuatan draft manual terpisah dari draft AI. Pengeditan draft tersimpan belum ditetapkan. Kirim waktu ISO 8601 dengan offset. Tanggal bisnis mengikuti Asia/Jakarta. Jatuh tempo minimal tanggal terbit. Langsung lunas jatuh tempo saat terbit. Nomor per usaha dan bulan, misalnya INV-202701-0001 (prefix profil) dan KWT-202701-0001. Nomor batal tidak didaur ulang.
 
 ### Perhitungan penjualan
 
@@ -332,3 +334,34 @@ Invoice historis hanya dibaca. Pembuatan draft manual terpisah dari draft AI. Pe
 - Jumlahkan kebutuhan tiap bahan dari seluruh resep sebelum pembulatan tiga desimal. Tolak penerbitan bila resep kosong, bahan nonaktif atau stok kurang. Pembayaran tidak memotong stok lagi.
 - TUNAI memakai akun cash, TRANSFER memakai bank, EWALLET memakai ewallet. Akun harus aktif dan milik profil yang sama. QRIS mengikuti jenis akun penerima.
 - GET /invoices/{id}/pdf dan GET /receipts/{id}/pdf menghasilkan application/pdf saat diminta. Header Content-Disposition menyertakan nama aman. Invoice memakai INV_SAL_{prefix}_{tahun}_{urutan}_{hari tanggal bulan}.pdf, misalnya INV_SAL_INV_2026_0053_Sabtu 12 Des.pdf. Kwitansi memakai KWT dan nomor kwitansi. Format A4 putih, status draft atau dibatalkan terlihat jelas, kwitansi hanya untuk pembayaran berhasil.
+
+## Dashboard dan laporan arus kas v1
+
+Semua rute baca memakai Bearer JWT, profil dari sesi server, dan respons privat tanpa cache. JSON memakai envelope standar. Periode inklusif menurut Asia/Jakarta, tanggal berbentuk YYYY-MM-DD. Tanpa filter, ambil tanggal 1 bulan berjalan sampai hari ini. Jika hanya end_date diberikan, mulai tanggal 1 bulan tersebut. Jika hanya start_date diberikan, akhiri hari ini. Tanggal tidak valid, urutan terbalik atau parameter yang tidak dikenal menghasilkan 400 VALIDATION_ERROR.
+
+### GET /api/v1/dashboard/summary
+
+Contoh permintaan `GET /api/v1/dashboard/summary?start_date=2030-05-01&end_date=2030-05-31`.
+
+| Field data | Perhitungan |
+|---|---|
+| total_cash_rp | Saldo terkini seluruh akun profil dari cash_accounts.balance_rp, tanpa filter periode |
+| received_revenue_rp | Jumlah payments.amount_rp berdasarkan paid_at, termasuk pelunasan baru atas tagihan impor. Saldo awal dan impor lunas tidak menghasilkan pemasukan |
+| total_expenses_rp, expense_count | Nilai dan jumlah expenses serta purchases nonhistoris menurut expense_date dan purchase_date. Pembelian merupakan pengeluaran kas. HPP penjualan dihitung terpisah |
+| net_cash_flow_rp | Masuk dikurangi keluar dari mutasi berdasarkan occurred_at. Bisa berbeda dengan selisih pemasukan dan pengeluaran jika tanggal pencatatan berbeda atau ada penyesuaian |
+| invoices | Jumlah status terkini draft, unpaid, paid, cancelled, nilai outstanding_rp dari unpaid, serta overdue sebagai bagian unpaid yang jatuh tempo sebelum hari ini |
+| cash_flow | Tujuh hari kalender sampai end_date, urut naik, termasuk hari tanpa transaksi. Setiap elemen memuat date, cash_in_rp, cash_out_rp |
+| start_date, end_date, updated_at | Periode efektif dan waktu pengambilan data |
+
+### GET /api/v1/notifications
+
+Tanpa parameter. data.items dihitung ulang per permintaan dan memuat kind, ref_id, label, due_date yang boleh null. Invoice unpaid menghasilkan overdue jika lewat tenggat atau due_soon untuk hari ini hingga tiga hari ke depan. Bahan aktif menghasilkan out_of_stock jika habis, low_stock jika positif sampai batas minimum, price_changed jika harga beli terakhir berbeda dari dasar. Menu tersedia yang memakai bahan tersebut menghasilkan satu hpp_review per menu. Peringatan tidak menyetujui harga, tidak disimpan dan menghilang setelah kondisi selesai.
+
+### GET /api/v1/reports/cash-flow dan GET /api/v1/reports/cash-flow/export
+
+Kedua rute menerima start_date, end_date dan cash_account_id opsional. Tanpa akun, gabungkan semua akun profil. Akun asing atau tidak ada menghasilkan 404. Ekspor mewajibkan format=csv atau format=pdf dan mengirim attachment. Contoh `GET /api/v1/reports/cash-flow/export?format=pdf&cash_account_id=kas&start_date=2030-05-01&end_date=2030-05-31`.
+
+- data memuat business_name, account_name, start_date, end_date, updated_at, ringkasan rupiah dan items. Rincian memuat id, date WIB, created_at, account_id, account_name, direction, amount_rp, label, source, source_type dan ref_id.
+- opening_balance_rp menghitung saldo awal akun yang sudah ada pada hari pertama ditambah mutasi bersih sebelumnya. new_account_balance_rp memisahkan saldo awal akun yang dibuka sesudah hari pertama sampai akhir periode. Abaikan mutasi opening_balance agar saldo tidak ganda.
+- net_cash_flow_rp = cash_in_rp − cash_out_rp. closing_balance_rp = opening_balance_rp + new_account_balance_rp + net_cash_flow_rp. Laporan laba rugi di luar v1.
+- CSV mengutip teks, menggandakan tanda kutip, meratakan karakter kontrol baris dan menambahkan apostrof untuk awalan rumus termasuk setelah spasi. PDF memakai helper dokumen invoice, ringkasan dan nomor halaman.
