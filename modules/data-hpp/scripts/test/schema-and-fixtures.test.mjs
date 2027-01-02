@@ -336,3 +336,45 @@ test("migration 0007 aligns tax toggle, cash movement source channel, partner em
     /CREATE\s+UNIQUE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+uq_menu_items_profile_name_norm\s+ON\s+menu_items\s*\(\s*profile_id\s*,\s*LOWER\s*\(\s*BTRIM\s*\(\s*name\s*\)\s*\)\s*\)/i,
   );
 });
+
+test("migration 0008 adds nullable purchase receipt_number with supplier-scoped normalized uniqueness", () => {
+  const migration0008Path = path.join(
+    moduleRoot,
+    "migrations",
+    "0008_purchase_receipt_number.sql",
+  );
+  assert.ok(
+    fs.existsSync(migration0008Path),
+    "0008_purchase_receipt_number.sql must exist",
+  );
+  const sql = fs.readFileSync(migration0008Path, "utf8");
+
+  assert.match(
+    sql,
+    /ALTER\s+TABLE\s+purchases[\s\S]*?ADD\s+COLUMN\s+receipt_number\s+TEXT\s+CHECK\s*\([\s\S]*?btrim\s*\(\s*receipt_number\s*\)\s*<>\s*''[\s\S]*?octet_length\s*\(\s*receipt_number\s*\)\s*<=\s*64[\s\S]*?receipt_number\s*!~\s*'\[\[:cntrl:\]\]'/i,
+  );
+  assert.match(
+    sql,
+    /CREATE\s+UNIQUE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+uq_purchases_profile_supplier_receipt_norm\s+ON\s+purchases\s*\(\s*profile_id\s*,\s*supplier_id\s*,\s*LOWER\s*\(\s*BTRIM\s*\(\s*receipt_number\s*\)\s*\)\s*\)\s+WHERE\s+supplier_id\s+IS\s+NOT\s+NULL\s+AND\s+receipt_number\s+IS\s+NOT\s+NULL/i,
+  );
+});
+
+test("package scripts and db cli expose read-only preflight duplicate check for migrations 0007 and 0008", () => {
+  const pkgPath = path.resolve(moduleRoot, "..", "..", "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  assert.equal(
+    pkg.scripts["db:preflight"],
+    "node modules/data-hpp/scripts/db.mjs preflight",
+  );
+
+  const dbScriptPath = path.join(moduleRoot, "scripts", "db.mjs");
+  const dbScript = fs.readFileSync(dbScriptPath, "utf8");
+  assert.match(dbScript, /cmd\s*===\s*"preflight"/);
+  assert.match(dbScript, /REPEATABLE\s+READ\s+READ\s+ONLY/i);
+  assert.match(dbScript, /SELECT[\s\S]*?LOWER\s*\(\s*BTRIM\s*\(\s*name\s*\)\s*\)[\s\S]*?FROM\s+ingredients/i);
+  assert.match(dbScript, /SELECT[\s\S]*?LOWER\s*\(\s*BTRIM\s*\(\s*name\s*\)\s*\)[\s\S]*?FROM\s+menu_items/i);
+  assert.match(
+    dbScript,
+    /SELECT[\s\S]*?LOWER\s*\(\s*BTRIM\s*\(\s*receipt_number\s*\)\s*\)[\s\S]*?FROM\s+purchases/i,
+  );
+});
