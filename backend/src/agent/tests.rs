@@ -239,3 +239,123 @@ async fn approval_flow() {
     assert!(sqlx::query_scalar::<_,bool>("SELECT stock_base=1980 AND base_unit_price_rp=2 AND (SELECT count(*) FROM receipts r JOIN payments p ON p.id=r.payment_id JOIN invoices i ON i.id=p.invoice_id WHERE i.source_channel='ai' AND i.status='paid')=1 AND (SELECT count(*) FROM invoices WHERE status='unpaid')=1 FROM ingredients WHERE id='i'").fetch_one(&pool).await.unwrap());
     cleanup(admin, name, pool).await.unwrap()
 }
+
+#[tokio::test]
+#[ignore = "Disposable PostgreSQL"]
+async fn draft_creation_does_not_hold_profile_lock_during_ai_call() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Notify;
+
+    struct SlowProvider {
+        entered: Arc<Notify>,
+        release: Arc<Notify>,
+        calls: Arc<AtomicUsize>,
+    }
+    impl AgentProvider for SlowProvider {
+        fn interpret<'a>(&'a self, _: &'a str) -> Reply<'a> {
+            let entered = self.entered.clone();
+            let release = self.release.clone();
+            let calls = self.calls.clone();
+            Box::pin(async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                entered.notify_one();
+                release.notified().await;
+                Some(Call {
+                    name: "prepare_expense_draft".into(),
+                    args: json!({"cash_account":"c","title":"Air","amount_rp":100}),
+                })
+            })
+        }
+    }
+
+    let (admin, name, pool) = database().await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users(id,email,display_name,clerk_user_id) VALUES ('u','a@example.invalid','A','user_a');
+         INSERT INTO business_profiles(id,owner_user_id,name) VALUES ('a','u','A');
+         INSERT INTO cash_accounts(id,profile_id,name,balance_rp) VALUES ('c','a','Kas',10000);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let scope = ProfileScope::from_lookup("u", "a").unwrap();
+    let rt = Runtime {
+        provider: Arc::new(SlowProvider {
+            entered: entered.clone(),
+            release: release.clone(),
+            calls: calls.clone(),
+        }),
+        limit: guard::RateLimiter::new(10, Duration::from_secs(60)),
+        tools: ToolRegistry::load().unwrap(),
+    };
+    let body = json!({"prompt":"beli air 100"});
+    let ai_body = body.clone();
+    let ai_future = async {
+        Request {
+            scope: &scope,
+            rt: &rt,
+            sub: "user_a",
+            key: "slow-draft-1",
+            target: "a",
+            op: "drafts",
+            id: Uuid::new_v4(),
+        }
+        .run(&pool, ai_body)
+        .await
+    };
+
+    let manual_future = async {
+        // Wait until provider.interpret() is actively running.
+        entered.notified().await;
+
+        // A manual write locking business_profiles must complete immediately (no deadlock/block).
+        let manual_result = tokio::time::timeout(Duration::from_secs(2), async {
+            let mut manual = pool.begin().await.unwrap();
+            sqlx::query("SELECT id FROM business_profiles WHERE id='a' FOR NO KEY UPDATE")
+                .execute(&mut *manual)
+                .await
+                .unwrap();
+            let expense = crate::master_data::cash::parse(
+                &json!({"cash_account_id":"c","title":"Listrik","amount_rp":500,"date":"2026-12-12"}),
+            )
+            .unwrap();
+            crate::master_data::cash::record(&mut manual, "a", expense, "manual")
+                .await
+                .unwrap();
+            manual.commit().await.unwrap();
+        })
+        .await;
+        assert!(
+            manual_result.is_ok(),
+            "manual transaction should not block while AI provider is running"
+        );
+        release.notify_one();
+    };
+
+    let (first, ()) = tokio::join!(ai_future, manual_future);
+    let first = first.unwrap();
+    assert_eq!(first["kind"], "draft");
+    assert_eq!(first["draft"]["impact"]["cash_before_rp"], 9500);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Replaying the completed draft request must not invoke the AI provider again.
+    let replay = Request {
+        scope: &scope,
+        rt: &rt,
+        sub: "user_a",
+        key: "slow-draft-1",
+        target: "a",
+        op: "drafts",
+        id: Uuid::new_v4(),
+    }
+    .run(&pool, body)
+    .await
+    .unwrap();
+    assert_eq!(replay, first);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    cleanup(admin, name, pool).await.unwrap()
+}

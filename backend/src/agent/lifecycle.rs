@@ -13,12 +13,17 @@ fn safe_prompt(raw: &str) -> Result<String, Error> {
         .collect::<Vec<_>>()
         .join(" "))
 }
+pub(super) enum Prepared {
+    Clarify(Value),
+    Call { name: String, args: Value },
+}
 fn clarify(question: &str) -> Value {
     json!({"kind":"clarify","question":question,"candidates":[]})
 }
 impl Request<'_> {
-    pub(super) async fn create(&self, c: &mut PgConnection, body: Value) -> Result<Value, Error> {
-        only(&body, &["prompt", "source"])?;
+    /// Validate prompt, enforce rate limit, and call the AI provider with no DB lock held.
+    pub(super) async fn interpret(&self, body: &Value) -> Result<Prepared, Error> {
+        only(body, &["prompt", "source"])?;
         if body.get("source").is_some_and(|v| v != "AI") {
             return Err(invalid());
         }
@@ -41,20 +46,33 @@ impl Request<'_> {
             .validate_call(&name, &args)
             .map_err(|_| invalid())?;
         if name == "clarify" {
-            return Ok(
+            return Ok(Prepared::Clarify(
                 json!({"kind":"clarify","question":args["question"],"candidates":args["candidates"]}),
-            );
+            ));
         }
         if name != "prepare_invoice_draft"
             && args["cash_account"]
                 .as_str()
                 .is_none_or(|s| s.trim().is_empty())
         {
-            return Ok(clarify("Akun kas mana yang digunakan?"));
+            return Ok(Prepared::Clarify(clarify("Akun kas mana yang digunakan?")));
         }
         if name == "prepare_invoice_draft" && args["due_date"].is_null() {
-            return Ok(clarify("Kapan jatuh tempo invoice?"));
+            return Ok(Prepared::Clarify(clarify("Kapan jatuh tempo invoice?")));
         }
+        Ok(Prepared::Call { name, args })
+    }
+    pub(super) async fn save_draft(
+        &self,
+        c: &mut PgConnection,
+        prepared: Prepared,
+    ) -> Result<Value, Error> {
+        let Prepared::Call { name, args } = prepared else {
+            let Prepared::Clarify(value) = prepared else {
+                unreachable!();
+            };
+            return Ok(value);
+        };
         let id = Uuid::new_v4().to_string();
         let p = self.scope.profile_id();
         let preview = preview::build(c, p, &name, args).await?;

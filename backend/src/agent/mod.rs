@@ -149,6 +149,46 @@ impl Request<'_> {
         let op = format!("agent.{}", self.op);
         // Hash before SQL so neither replay storage nor SQL parameters contain the prompt.
         let hash = json!(format!("{:x}", Sha256::digest(body.to_string())));
+        let prepared = if self.op == "drafts" {
+            // Pre-check ownership and completed replay before calling the AI provider,
+            // keeping no DB transaction or profile row lock open during external I/O.
+            let owner = sqlx::query("SELECT p.id FROM business_profiles p JOIN users u ON p.owner_user_id=u.id WHERE p.id=$1 AND u.id=$2 AND u.clerk_user_id=$3")
+                .bind(p)
+                .bind(self.scope.user_id())
+                .bind(self.sub)
+                .fetch_optional(pool)
+                .await?;
+            if owner.is_none() {
+                return Err(Error::Rejected(
+                    S::FORBIDDEN,
+                    "FORBIDDEN",
+                    "Akses profil ditolak.",
+                ));
+            }
+            if let Some((response, matched)) = sqlx::query_as::<_, (Value, bool)>(
+                "SELECT response_body, request_fingerprint = sha256(convert_to(jsonb_build_array($4,$5)::text,'UTF8')) FROM api_idempotency WHERE profile_id=$1 AND operation=$2 AND idempotency_key=$3 AND response_body IS NOT NULL",
+            )
+            .bind(p)
+            .bind(&op)
+            .bind(self.key)
+            .bind(self.target)
+            .bind(&hash)
+            .fetch_optional(pool)
+            .await?
+            {
+                if matched {
+                    return Ok(response);
+                }
+                return Err(Error::Rejected(
+                    S::CONFLICT,
+                    "DUPLICATE_REQUEST",
+                    "Idempotency-Key sudah digunakan untuk request berbeda.",
+                ));
+            }
+            Some(self.interpret(&body).await?)
+        } else {
+            None
+        };
         let mut tx = pool.begin().await?;
         let owner=sqlx::query("SELECT p.id FROM business_profiles p JOIN users u ON p.owner_user_id=u.id WHERE p.id=$1 AND u.id=$2 AND u.clerk_user_id=$3 FOR NO KEY UPDATE OF p FOR SHARE OF u")
  .bind(p).bind(self.scope.user_id()).bind(self.sub).fetch_optional(&mut *tx).await?;
@@ -173,8 +213,8 @@ impl Request<'_> {
             tx.commit().await?;
             return Ok(v);
         }
-        let result = if self.op == "drafts" {
-            self.create(&mut tx, body).await?
+        let result = if let Some(prepared) = prepared {
+            self.save_draft(&mut tx, prepared).await?
         } else {
             self.change(&mut tx, body).await?
         };

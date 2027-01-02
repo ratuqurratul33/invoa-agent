@@ -55,7 +55,7 @@ Setelah rekonsiliasi, tes terpisah dalam skenario yang sama menghabiskan stok da
 
 | Pemilik | Status | Tindak lanjut |
 |---|---|---|
-| Ratu dan Raka | Pending External Integration | Review PR #44 sebelum merge ke main. Jalankan preflight pada lingkungan yang disepakati dan periksa data lama dengan query di test plan. Belum ada perbaikan otomatis data historis. |
+| Ratu dan Raka | Merged / Pending External Integration | PR #44 (migration nomor bon `0008_purchase_receipt_number.sql`) sudah di-merge ke `main`. Jalankan preflight pada lingkungan Neon staging yang disepakati dan periksa data lama dengan query di test plan. Belum ada perbaikan otomatis data historis. |
 | Kia dan Ratu | Pending External Integration | Verifikasi Clerk asli, gateway, failover dan latensi model. Provider asli belum terpasang. Uji kuota lintas instance sebelum deployment terdistribusi. |
 | Raka dan Ratu | Pending External Integration | Uji OCR eksternal, pemetaan AI CSV dan Neon staging. |
 | Salma | Pending External Integration | Uji browser mobile dan desktop dengan sesi nyata, pencarian dan pesan duplikat. Review ukuran bundel. |
