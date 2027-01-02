@@ -98,7 +98,18 @@ fn err(code: Code) -> OcrCsvError {
 fn invalid() -> OcrCsvError {
     err(Code::InvalidInput)
 }
+fn duplicate_receipt() -> OcrCsvError {
+    err(Code::DuplicateRequest).with_hint("DUPLICATE_RECEIPT")
+}
 fn fail(id: Uuid, e: OcrCsvError) -> Failure {
+    if e.code == Code::DuplicateRequest && e.hint.as_deref() == Some("DUPLICATE_RECEIPT") {
+        return errors::failure(
+            id,
+            StatusCode::CONFLICT,
+            "DUPLICATE_RECEIPT",
+            "Nomor bon sudah digunakan untuk supplier ini.",
+        );
+    }
     let (status, code, msg) = match e.code {
         Code::NotFound => (404, "NOT_FOUND", "Draft atau referensi tidak ditemukan."),
         Code::ForbiddenProfile => (403, "FORBIDDEN", "Akses profil ditolak."),

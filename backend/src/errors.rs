@@ -89,6 +89,17 @@ pub fn database(id: uuid::Uuid, e: sqlx::Error) -> Failure {
             "DUPLICATE_REQUEST",
             "Kunci sudah dipakai untuk permintaan berbeda.",
         ),
+        Some("23505")
+            if e.as_database_error().and_then(|e| e.constraint())
+                == Some("uq_purchases_profile_supplier_receipt_norm") =>
+        {
+            failure(
+                id,
+                StatusCode::CONFLICT,
+                "DUPLICATE_RECEIPT",
+                "Nomor bon sudah digunakan untuk supplier ini.",
+            )
+        }
         Some("23505") => failure(
             id,
             StatusCode::CONFLICT,

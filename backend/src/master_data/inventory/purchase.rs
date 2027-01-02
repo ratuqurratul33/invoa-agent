@@ -28,6 +28,24 @@ struct Item {
 
 // Only this module can pair validated lines with their computed total.
 pub(crate) struct ValidatedPurchase(Purchase, i64);
+pub(crate) fn receipt(raw: Option<&str>, supplier: Option<&str>) -> Result<Option<String>, Error> {
+    let Some(raw) = raw else { return Ok(None) };
+    if !crate::master_data::input::safe(raw) {
+        return Err(invalid());
+    }
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() > 64 || supplier.is_none_or(|s| s.trim().is_empty()) {
+        return Err(Error::Rejected(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Nomor bon maksimal 64 byte dan memerlukan supplier.",
+        ));
+    }
+    Ok(Some(value.to_owned()))
+}
 pub(crate) fn parse(body: &Value) -> Result<ValidatedPurchase, Error> {
     // Normalize the current manual form to the same items[] contract. A client
     // cannot set a trusted OCR or Agent source, or mix both request shapes.
@@ -49,20 +67,16 @@ pub(crate) fn parse(body: &Value) -> Result<ValidatedPurchase, Error> {
         fields.insert("items".into(), items);
     }
     let mut request: Purchase = serde_json::from_value(payload).map_err(|_| invalid())?;
-    if request
-        .receipt_number
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty())
-    {
-        return Err(Error::Rejected(
-            StatusCode::BAD_REQUEST,
-            "VALIDATION_ERROR",
-            "Nomor bon belum didukung. Tunggu migration sebelum mengirim nomor bon.",
-        ));
+    request.receipt_number = receipt(
+        request.receipt_number.as_deref(),
+        request.supplier_id.as_deref(),
+    )?;
+    let fmt = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
+        .map_err(|_| invalid())?;
+    let parsed = time::Date::parse(&request.date, &fmt).map_err(|_| invalid())?;
+    if parsed.year() < 1 {
+        return Err(invalid());
     }
-    let fmt=time::format_description::parse_borrowed::<2>("[year]-[month]-[day]").map_err(|_|invalid())?;
-    let parsed=time::Date::parse(&request.date,&fmt).map_err(|_|invalid())?;
-    if parsed.year()<1{return Err(invalid())}
     let date = request.date.as_bytes();
     if date.len() != 10
         || !date.iter().enumerate().all(|(i, ch)| {
@@ -141,9 +155,9 @@ pub(crate) async fn record_purchase(
             "Saldo akun kas tidak cukup.",
         ));
     }
-    sqlx::query("INSERT INTO purchases(id,profile_id,cash_account_id,supplier_id,purchase_date,total_rp,source_channel,notes)
- VALUES($1,$2,$3,$4,$5::text::date,$6,$7,$8)")
- .bind(&id).bind(p).bind(&req.cash_account_id).bind(&req.supplier_id).bind(&req.date).bind(total).bind(source).bind(req.title).execute(&mut *c).await?;
+    sqlx::query("INSERT INTO purchases(id,profile_id,cash_account_id,supplier_id,purchase_date,total_rp,source_channel,notes,receipt_number)
+ VALUES($1,$2,$3,$4,$5::text::date,$6,$7,$8,$9)")
+ .bind(&id).bind(p).bind(&req.cash_account_id).bind(&req.supplier_id).bind(&req.date).bind(total).bind(source).bind(req.title).bind(&req.receipt_number).execute(&mut *c).await?;
     let mut items = Vec::new();
     for line in req.items {
         let ing = &line.ingredient_id;
@@ -157,7 +171,9 @@ pub(crate) async fn record_purchase(
             unit.base_unit(),
         )
         .map_err(|_| invalid())?;
-        if scaled == 0 { return Err(invalid()); }
+        if scaled == 0 {
+            return Err(invalid());
+        }
         let price = format!("{}.{:04}", scaled / PRICE_SCALE, scaled % PRICE_SCALE);
         let qty = line.qty_base.to_string();
         sqlx::query("INSERT INTO purchase_lines(id,profile_id,purchase_id,ingredient_id,qty_base,total_price_rp,unit_price_rp)
@@ -185,7 +201,7 @@ pub(crate) async fn record_purchase(
     Ok(Outcome {
         kind: "purchases",
         before: Some(json!({"balance_rp":balance})),
-        data: json!({"id":id,"total_rp":total,"balance_rp":balance-total,"items":items}),
+        data: json!({"id":id,"total_rp":total,"balance_rp":balance-total,"items":items,"receipt_number":req.receipt_number}),
         entity: id,
     })
 }

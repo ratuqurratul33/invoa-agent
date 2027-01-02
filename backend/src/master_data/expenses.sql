@@ -7,7 +7,7 @@ SELECT jsonb_strip_nulls(to_jsonb(t) - 'created_at') FROM (
  UNION ALL
  SELECT p.id, 'purchase', CASE WHEN p.source_channel='ocr' THEN 'Pembelian bahan (OCR)' ELSE coalesce(nullif(trim(p.notes),''),'Pembelian bahan') END,
         p.purchase_date, p.total_rp, p.cash_account_id, p.source_channel, p.is_historical,
-        p.supplier_id, l.ingredient_id, l.qty_base, CASE WHEN p.source_channel='ocr' THEN p.notes END, p.created_at
+        p.supplier_id, l.ingredient_id, l.qty_base, coalesce(p.receipt_number,CASE WHEN p.source_channel='ocr' THEN p.notes END), p.created_at
  FROM purchases p LEFT JOIN LATERAL (
    SELECT min(ingredient_id) AS ingredient_id, sum(qty_base) AS qty_base
    FROM purchase_lines WHERE profile_id=p.profile_id AND purchase_id=p.id

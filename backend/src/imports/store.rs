@@ -284,10 +284,20 @@ fn finish(
     }
     // The existing sinks INSERT final records. Consume only the locked staging row
     // in this same transaction. A failure restores the preview and all balances.
-    let draft: OcrPurchaseDraft;
+    let mut draft: OcrPurchaseDraft;
+    let mut receipt = None;
     let batch: CsvImportPreview;
     let review = if j.ocr {
         draft = decode(v)?;
+        receipt = crate::master_data::inventory::receipt(
+            draft.receipt_number.as_deref(),
+            draft.supplier_id.as_deref(),
+        )
+        .map_err(|_| invalid())?;
+        draft.receipt_number = receipt.clone();
+        if let Some(number) = &receipt {
+            if tx.query_opt("SELECT 1 FROM purchases WHERE profile_id=$1 AND supplier_id=$2 AND lower(btrim(coalesce(receipt_number,CASE WHEN source_channel='ocr' THEN notes END)))=lower($3) LIMIT 1",&[&j.profile,&draft.supplier_id,number])?.is_some(){return Err(duplicate_receipt())}
+        }
         tx.execute(
             "DELETE FROM ocr_drafts WHERE profile_id=$1 AND id=$2 AND status='awaiting_approval'",
             &[&j.profile, &id],
@@ -301,7 +311,17 @@ fn finish(
         )?;
         ReviewedImport::Csv(&batch, env["cash"].as_str().ok_or_else(stale)?)
     };
-    core_import::confirm_in_transaction(tx, &j.owner, review, version, &j.key)
+    let result = core_import::confirm_in_transaction(tx, &j.owner, review, version, &j.key)?;
+    // Bridge the OCR sink's legacy notes to migration 0008 before committing.
+    if let Some(number) = receipt {
+        let count=tx.execute("UPDATE purchases SET receipt_number=$3 WHERE profile_id=$1 AND source_channel='ocr' AND idempotency_key=$2",&[&j.profile,&j.key,&number]).map_err(|e|{
+            if e.as_db_error().and_then(|db|db.constraint())==Some("uq_purchases_profile_supplier_receipt_norm"){duplicate_receipt()}else{e.into()}
+        })?;
+        if count != 1 {
+            return Err(unavailable());
+        }
+    }
+    Ok(result)
 }
 
 pub(super) fn run(j: Job, a: Adapters) -> Result<Value> {

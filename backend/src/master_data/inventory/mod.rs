@@ -3,7 +3,7 @@ pub(super) use report::detail;
 mod purchase;
 use super::ResolvedProfile;
 use axum::http::StatusCode;
-pub(crate) use purchase::{parse as parse_purchase, record_purchase, ValidatedPurchase};
+pub(crate) use purchase::{parse as parse_purchase, receipt, record_purchase, ValidatedPurchase};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, Row};
@@ -72,8 +72,13 @@ pub(super) async fn execute(
         Command::Approval(approval) => approval,
     };
     let p = scope.profile_id();
-    sqlx::query("SELECT id FROM menu_items WHERE profile_id=$1 AND id=$2 AND is_available FOR UPDATE")
-        .bind(p).bind(menu).fetch_one(&mut *c).await?;
+    sqlx::query(
+        "SELECT id FROM menu_items WHERE profile_id=$1 AND id=$2 AND is_available FOR UPDATE",
+    )
+    .bind(p)
+    .bind(menu)
+    .fetch_one(&mut *c)
+    .await?;
     match command {
         Approval::BasePrice {
             ingredient_id,
