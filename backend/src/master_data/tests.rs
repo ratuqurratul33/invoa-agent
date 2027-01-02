@@ -202,7 +202,7 @@ fn reject_unsafe_input_and_excess_precision() {
     assert!(input::parse("ingredients", false, body).is_none());
 }
 
-pub(super) async fn database() -> Result<(PgPool, String, PgPool), sqlx::Error> {
+pub(crate) async fn database() -> Result<(PgPool, String, PgPool), sqlx::Error> {
     let options = test_options();
     let admin = sqlx::PgPool::connect_with(options.clone()).await?;
     let name = format!("invoa_http_{}", Uuid::new_v4().simple());
@@ -216,7 +216,7 @@ pub(super) async fn database() -> Result<(PgPool, String, PgPool), sqlx::Error> 
     }
     Ok((admin, name, pool))
 }
-pub(super) async fn cleanup(admin: PgPool, name: String, pool: PgPool) -> Result<(), sqlx::Error> {
+pub(crate) async fn cleanup(admin: PgPool, name: String, pool: PgPool) -> Result<(), sqlx::Error> {
     pool.close().await;
     sqlx::query(&format!("DROP DATABASE {name}"))
         .execute(&admin)

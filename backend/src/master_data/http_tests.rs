@@ -21,7 +21,7 @@ struct Client {
 impl Client {
     async fn call(&self, method: &str, path: &str, key: &str, body: Value, status: u16) -> Value {
         let mut req = Request::builder()
-            .uri(format!("/api/v1/{path}"))
+            .uri(if path.starts_with("/api/agent/"){path.to_owned()}else{format!("/api/v1/{path}")})
             .method(method)
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json")
@@ -89,6 +89,14 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     };
     let a = client("user_a");
     let b = client("user_b");
+    let agent="/api/agent/drafts";
+    let request=json!({"prompt":"beli gula","source":"AI"});
+    a.call("POST",agent,"",request.clone(),400).await;
+    a.call("POST",agent,"pii",json!({"prompt":"email a@example.com"}),400).await;
+    let offline=a.call("POST",agent,"offline",request,503).await;
+    assert_eq!(offline["errors"][0]["code"],"AI_UNAVAILABLE");
+    sqlx::query("INSERT INTO agent_plans(id,profile_id,action,summary,payload_json,impact_json,status,expires_at) VALUES('a_only','a','prepare_expense_draft','Uji','{}','{}','awaiting_approval',now()+interval '15 minutes')").execute(&pool).await?;
+    b.call("POST","/api/agent/drafts/a_only/approve","foreign",json!({"expected_version":1}),404).await;
     client("user_missing")
         .call("GET", "session", "", Value::Null, 403)
         .await;
@@ -375,6 +383,8 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         .execute(&pool)
         .await?;
     a.call("POST", "partners", "k", partner, 403).await;
+    // Release the router's import adapters before dropping the disposable DB.
+    drop((a, b, app));
     tests::cleanup(admin, name, pool).await
 }
 
