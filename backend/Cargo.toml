@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+invoa-hpp-calculator = { path = "../modules/hpp-calculator" }
 invoa-agent-security = { path = "../modules/agent-security/rust", features = ["postgres"] }
 axum = "0.8"
 dotenvy = "0.15"

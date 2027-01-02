@@ -53,6 +53,7 @@ const ingredient = z.object({
   minimumBase: num,
   baseUnitPriceRp: num,
   latestPurchasePriceRp: num,
+  priceVersion: z.int().positive().optional(),
   active: bool,
 });
 const menu = z.object({

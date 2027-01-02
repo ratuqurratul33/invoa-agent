@@ -1,6 +1,6 @@
 use super::{
     input::{self, Change, Line},
-    sql, success, ResolvedProfile,
+    inventory, sql, success, ResolvedProfile,
 };
 use crate::{
     errors::{self, Failure},
@@ -22,7 +22,7 @@ pub(super) async fn handle(
     Extension(scope): Extension<ResolvedProfile>,
     Extension(session): Extension<Session>,
     Extension(key): Extension<String>,
-    (path, method): (MatchedPath, Method),
+    (path, method, params): (MatchedPath, Method, Option<axum::extract::Path<String>>),
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Value>, Failure> {
     let invalid = || {
@@ -50,7 +50,13 @@ pub(super) async fn handle(
     }
     let resource = path.as_str().strip_prefix("/api/v1/").ok_or_else(invalid)?;
     let create = method == Method::POST;
-    let target = if create || resource == "profile" {
+    let target = if resource == inventory::APPROVAL {
+        params
+            .as_ref()
+            .map(|v| v.0.as_str())
+            .filter(|s| input::safe(s) && !s.trim().is_empty())
+            .ok_or_else(invalid)?
+    } else if create || resource == "profile" {
         scope.profile_id()
     } else {
         body["id"]
@@ -72,7 +78,21 @@ pub(super) async fn handle(
             "Resep wajib memiliki minimal satu bahan.",
         ));
     }
-    let change = input::parse(resource, create, body.clone()).ok_or_else(invalid)?;
+    enum Mutation {
+        Inventory(inventory::Command),
+        Catalog(Change),
+    }
+    let inventory_error = |e| match e {
+        inventory::Error::Sql(err) => errors::database(id, err),
+        inventory::Error::Rejected(status, code, message) => {
+            errors::failure(id, status, code, message)
+        }
+    };
+    let mutation = if matches!(resource, inventory::APPROVAL | "purchases") {
+        Mutation::Inventory(inventory::parse(resource, &body).map_err(inventory_error)?)
+    } else {
+        Mutation::Catalog(input::parse(resource, create, body.clone()).ok_or_else(invalid)?)
+    };
     let db = |e| errors::database(id, e);
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
     let mut tx = pool.begin().await.map_err(db)?;
@@ -107,82 +127,103 @@ pub(super) async fn handle(
     .fetch_optional(&mut *tx)
     .await
     .map_err(db)?;
-    let data = if let Some(saved) = prior {
-        saved
-    } else {
-        let item = if create {
-            Uuid::new_v4().to_string()
-        } else {
-            target.to_owned()
-        };
-        let before = if create {
-            None
-        } else {
-            Some(snapshot(&mut tx, p, resource, &item).await.map_err(db)?)
-        };
-        if let Change::Partner(x) = &change {
-            if !create
-                && x.role.is_some()
-                && sqlx::query_scalar::<_, bool>(sql::ROLE_IN_USE)
-                    .bind(p)
-                    .bind(&item)
-                    .bind(&x.role)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?
-            {
-                return Err(errors::failure(
-                    id,
-                    StatusCode::CONFLICT,
-                    "IN_USE",
-                    "Peran mitra masih digunakan dalam transaksi.",
-                ));
-            }
+    if let Some(saved) = prior {
+        tx.commit().await.map_err(db)?;
+        return Ok(success(id, saved));
+    }
+    let result = match mutation {
+        Mutation::Inventory(command) => {
+            let outcome = inventory::execute(&mut tx, &scope, target, command)
+                .await
+                .map_err(inventory_error)?;
+            sqlx::query(sql::AUDIT)
+                .bind(p)
+                .bind(scope.user_id())
+                .bind(&op)
+                .bind(outcome.kind)
+                .bind(&outcome.entity)
+                .bind(outcome.before)
+                .bind(&outcome.data)
+                .bind(id.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            outcome.data
         }
-        let lines = match &change {
-            Change::Menu(x) => x.recipe.as_deref(),
-            Change::Recipe(lines, _) => Some(lines.as_slice()),
-            _ => None,
-        };
-        if let Some(lines) = lines {
-            let ids: Vec<_> = lines.iter().map(|l| l.ingredient_id.as_str()).collect();
-            let active=sqlx::query_scalar::<_,bool>("SELECT is_active FROM ingredients WHERE profile_id=$1 AND id=ANY($2) ORDER BY id FOR SHARE").bind(p).bind(&ids).fetch_all(&mut *tx).await.map_err(db)?;
-            if active.len() != ids.len() {
-                return Err(db(sqlx::Error::RowNotFound));
+        Mutation::Catalog(change) => {
+            let item = if create {
+                Uuid::new_v4().to_string()
+            } else {
+                target.to_owned()
+            };
+            let before = if create {
+                None
+            } else {
+                Some(snapshot(&mut tx, p, resource, &item).await.map_err(db)?)
+            };
+            if let Change::Partner(x) = &change {
+                if !create
+                    && x.role.is_some()
+                    && sqlx::query_scalar::<_, bool>(sql::ROLE_IN_USE)
+                        .bind(p)
+                        .bind(&item)
+                        .bind(&x.role)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?
+                {
+                    return Err(errors::failure(
+                        id,
+                        StatusCode::CONFLICT,
+                        "IN_USE",
+                        "Peran mitra masih digunakan dalam transaksi.",
+                    ));
+                }
             }
-            if active.contains(&false) {
-                return Err(invalid());
+            let lines = match &change {
+                Change::Menu(x) => x.recipe.as_deref(),
+                Change::Recipe(lines, _) => Some(lines.as_slice()),
+                _ => None,
+            };
+            if let Some(lines) = lines {
+                let ids: Vec<_> = lines.iter().map(|l| l.ingredient_id.as_str()).collect();
+                let active=sqlx::query_scalar::<_,bool>("SELECT is_active FROM ingredients WHERE profile_id=$1 AND id=ANY($2) ORDER BY id FOR SHARE").bind(p).bind(&ids).fetch_all(&mut *tx).await.map_err(db)?;
+                if active.len() != ids.len() {
+                    return Err(db(sqlx::Error::RowNotFound));
+                }
+                if active.contains(&false) {
+                    return Err(invalid());
+                }
             }
+            apply(&mut tx, &scope, &item, change, create)
+                .await
+                .map_err(db)?;
+            let after = snapshot(&mut tx, p, resource, &item).await.map_err(db)?;
+            sqlx::query(sql::AUDIT)
+                .bind(p)
+                .bind(scope.user_id())
+                .bind(&op)
+                .bind(resource)
+                .bind(&item)
+                .bind(before)
+                .bind(after)
+                .bind(id.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            json!({"id":item})
         }
-        apply(&mut tx, &scope, &item, change, create)
-            .await
-            .map_err(db)?;
-        let after = snapshot(&mut tx, p, resource, &item).await.map_err(db)?;
-        sqlx::query(sql::AUDIT)
-            .bind(p)
-            .bind(scope.user_id())
-            .bind(&op)
-            .bind(resource)
-            .bind(&item)
-            .bind(before)
-            .bind(after)
-            .bind(id.to_string())
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        let result = json!({"id":item});
-        sqlx::query("SELECT complete_api_request($1,$2,$3,200,$4)")
-            .bind(p)
-            .bind(&op)
-            .bind(&key)
-            .bind(&result)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        result
     };
+    sqlx::query("SELECT complete_api_request($1,$2,$3,200,$4)")
+        .bind(p)
+        .bind(&op)
+        .bind(&key)
+        .bind(&result)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
     tx.commit().await.map_err(db)?;
-    Ok(success(id, data))
+    Ok(success(id, result))
 }
 
 async fn apply(

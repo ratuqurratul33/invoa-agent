@@ -36,6 +36,26 @@ test("payment after a lost response reuses the same request and key, even on dou
 const client = (handler) =>
   connect({ baseUrl: "https://example.test", getToken: async () => "test", fetchImpl: handler });
 const ok = (data) => Response.json({ success: true, data });
+test("HPP approval sends only the reviewed ingredient version, never a client price", async () => {
+  const calls = [];
+  const api = client((url, init) => {
+    calls.push({ url, init });
+    return ok({ ingredient_id: "ing_001", price_version: 3 });
+  });
+  await assert.rejects(api.approveBasePrice(undefined, "ing_001", 2), { code: "CONFLICT_VERSION" });
+  await assert.rejects(api.approveBasePrice("menu_001", "ing_001"), { code: "CONFLICT_VERSION" });
+  await api.approveBasePrice("menu_001", "ing_001", 2);
+  assert.equal(calls.length, 1);
+  const { url, init } = calls[0];
+  assert.equal(url, "https://example.test/api/v1/menus/menu_001/hpp-approval");
+  assert.equal(init.method, "POST");
+  assert.ok(init.headers.get("Idempotency-Key"));
+  assert.deepEqual(JSON.parse(init.body), {
+    approval_type: "base_price",
+    ingredient_id: "ing_001",
+    expected_version: 2,
+  });
+});
 test("menu details match the Rust HPP contract for active, simulated and discounted prices", async () => {
   const spec = await readFile(
     "../modules/hpp-calculator/contracts/hpp-calculator-contract.md",

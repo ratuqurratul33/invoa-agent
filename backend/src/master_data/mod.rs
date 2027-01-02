@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod http_tests;
 mod input;
+pub(crate) mod inventory;
 mod sql;
 mod write;
 use axum::{
@@ -79,9 +80,12 @@ pub fn router() -> Router<AppState> {
         routes = routes.route(path, get(list).layer(Extension(catalog)));
     }
     routes
+        .route("/api/v1/menus/{id}", get(inventory::detail))
         .route("/api/v1/ingredients/{id}/price-history", get(history))
         .merge(
             Router::new()
+                .route("/api/v1/purchases", post(write::handle))
+                .route("/api/v1/menus/{id}/hpp-approval", post(write::handle))
                 .route("/api/v1/profile", patch(write::handle))
                 .route("/api/v1/partners", post(write::handle).patch(write::handle))
                 .route(

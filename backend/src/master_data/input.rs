@@ -59,7 +59,7 @@ pub(super) enum Change {
     Recipe(Vec<Line>, Number),
 }
 
-fn decimal(n: &Number, scale: usize, positive: bool) -> bool {
+pub(super) fn decimal(n: &Number, scale: usize, positive: bool) -> bool {
     let s = n.to_string();
     let (whole, part) = s.split_once('.').unwrap_or((&s, ""));
     whole.bytes().all(|b| b.is_ascii_digit())

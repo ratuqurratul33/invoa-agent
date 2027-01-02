@@ -96,7 +96,7 @@ pub fn database(id: uuid::Uuid, e: sqlx::Error) -> Failure {
             "Nama atau identitas data sudah digunakan.",
         ),
         Some("23503") => failure(id, StatusCode::CONFLICT, "IN_USE", "Data masih digunakan."),
-        Some("23514" | "22003" | "22P05" | "22P02") => failure(
+        Some("23514" | "22003" | "22P05" | "22P02" | "22007" | "22008") => failure(
             id,
             StatusCode::BAD_REQUEST,
             "VALIDATION_ERROR",
