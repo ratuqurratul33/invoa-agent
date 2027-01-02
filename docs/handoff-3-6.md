@@ -18,8 +18,8 @@ Simpan kredensial di lingkungan server. Jangan unggah berkas env ke GitHub atau 
 Dari root repo, gunakan terminal bersih dengan Node.js 22 dan koneksi langsung ke database demo terisolasi. Periksa variabel shell serta berkas env di root dan `modules/data-hpp` agar tidak ada target produksi. Untuk setiap langkah, berhenti bila perintah gagal.
 
 1. Jalankan `npm ci --ignore-scripts`, lalu `npm run db:check`. Cocokkan host, port, nama database dan branch dengan target demo di Neon. Respons HTTP `/health` saja tidak membuktikan koneksi database.
-2. Pada database yang sudah berisi data, jalankan `npm run db:preflight` (read-only) untuk memastikan tidak ada duplikat nama bahan/menu atau nomor bon pemasok sebelum menerapkan migrasi `0007` dan `0008`.
-3. Pada target demo kosong yang telah dikonfirmasi (atau setelah preflight bersih), jalankan `npm run db:migrate`, lalu `npm run db:schema`. Cabang ini memuat migrasi 0001–0008. Perintah migrasi menerapkan seluruh versi tertunda.
+2. Pada database yang sudah berisi data, jalankan `npm run db:preflight` (read-only) untuk memastikan tidak ada duplikat nama bahan/menu, duplikat nomor bon pemasok, atau nomor bon tanpa pemasok sebelum menerapkan migrasi `0007` sampai `0009`. Keluaran preflight hanya menampilkan jumlah per tabel tanpa ID profil atau nilai bisnis.
+3. Pada target demo kosong yang telah dikonfirmasi (atau setelah preflight bersih), jalankan `npm run db:migrate`, lalu `npm run db:schema`. Cabang ini memuat migrasi 0001–0009. Perintah migrasi menerapkan seluruh versi tertunda.
 4. Jalankan `npm run db:seed`, lalu `npm run db:verify`. Cek saldo awal Rp1.000.000, gula 5.000 g seharga Rp15/g, tepung 3.000 g seharga Rp22/g dan 100 kotak seharga Rp1.500/pcs.
 5. **Hanya untuk mengulang demo**, pastikan cadangan bisa dipulihkan. Periksa ulang `db:check`. Jalankan `npm run db:reset -- --confirm-reset "HOST:PORT/DATABASE"` dengan target persis dari hasil pemeriksaan. Reset menghapus data profil demo. Ulangi langkah 4 sebelum menguji kembali. Jangan seed atau reset production.
 
