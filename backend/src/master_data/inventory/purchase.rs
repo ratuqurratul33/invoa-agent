@@ -139,6 +139,26 @@ pub(crate) async fn record_purchase(
     if let Some(supplier) = &req.supplier_id {
         sqlx::query("SELECT id FROM partners WHERE profile_id=$1 AND id=$2 AND is_active AND role IN ('supplier','both') FOR SHARE")
  .bind(p).bind(supplier).fetch_one(&mut *c).await?;
+        // OCR before migration 0008 stored the number in notes. The new index
+        // only sees receipts written to receipt_number.
+        if let Some(number) = &req.receipt_number {
+            let legacy = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM purchases WHERE profile_id=$1 AND supplier_id=$2
+                 AND source_channel='ocr' AND receipt_number IS NULL AND lower(btrim(notes))=lower($3))",
+            )
+            .bind(p)
+            .bind(supplier)
+            .bind(number)
+            .fetch_one(&mut *c)
+            .await?;
+            if legacy {
+                return Err(Error::Rejected(
+                    StatusCode::CONFLICT,
+                    "DUPLICATE_RECEIPT",
+                    "Nomor bon sudah digunakan untuk supplier ini.",
+                ));
+            }
+        }
     }
     let balance = sqlx::query_scalar::<_, i64>(
         "SELECT balance_rp FROM cash_accounts
