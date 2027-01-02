@@ -21,7 +21,11 @@ struct Client {
 impl Client {
     async fn call(&self, method: &str, path: &str, key: &str, body: Value, status: u16) -> Value {
         let mut req = Request::builder()
-            .uri(if path.starts_with("/api/agent/"){path.to_owned()}else{format!("/api/v1/{path}")})
+            .uri(if path.starts_with("/api/agent/") {
+                path.to_owned()
+            } else {
+                format!("/api/v1/{path}")
+            })
             .method(method)
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json")
@@ -75,7 +79,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
             pool: Some(pool.clone()),
             verifier: Some(verifier),
         },
-        crate::middleware::Limits::new([500;5]),
+        crate::middleware::Limits::new([500; 5]),
     );
     let client = |sub: &str| {
         let now = std::time::SystemTime::now()
@@ -89,15 +93,53 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         }
     };
     let a = client("user_a");
+    // The matrix is also an executable route manifest. This checks method and auth, not business results.
+    let mut count = 0;
+    for line in include_str!("../../../docs/requirements/endpoint-matrix.md")
+        .lines()
+        .filter(|l| l.starts_with("| ") && l.contains("`/"))
+    {
+        let cells: Vec<_> = line.split('|').map(str::trim).collect();
+        let url = cells[3].trim_matches('`').replace("{id}", "probe");
+        for method in cells[2].split('/') {
+            let req = Request::builder()
+                .method(method)
+                .uri(&url)
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(
+                res.status().as_u16(),
+                if url == "/health" { 200 } else { 401 },
+                "{method} {url}"
+            );
+            count += 1;
+        }
+    }
+    assert!(count >= 50);
     let b = client("user_b");
-    let agent="/api/agent/drafts";
-    let request=json!({"prompt":"beli gula","source":"AI"});
-    a.call("POST",agent,"",request.clone(),400).await;
-    a.call("POST",agent,"pii",json!({"prompt":"email a@example.com"}),400).await;
-    let offline=a.call("POST",agent,"offline",request,503).await;
-    assert_eq!(offline["errors"][0]["code"],"AI_UNAVAILABLE");
+    let agent = "/api/agent/drafts";
+    let request = json!({"prompt":"beli gula","source":"AI"});
+    a.call("POST", agent, "", request.clone(), 400).await;
+    a.call(
+        "POST",
+        agent,
+        "pii",
+        json!({"prompt":"email a@example.com"}),
+        400,
+    )
+    .await;
+    let offline = a.call("POST", agent, "offline", request, 503).await;
+    assert_eq!(offline["errors"][0]["code"], "AI_UNAVAILABLE");
     sqlx::query("INSERT INTO agent_plans(id,profile_id,action,summary,payload_json,impact_json,status,expires_at) VALUES('a_only','a','prepare_expense_draft','Uji','{}','{}','awaiting_approval',now()+interval '15 minutes')").execute(&pool).await?;
-    b.call("POST","/api/agent/drafts/a_only/approve","foreign",json!({"expected_version":1}),404).await;
+    b.call(
+        "POST",
+        "/api/agent/drafts/a_only/approve",
+        "foreign",
+        json!({"expected_version":1}),
+        404,
+    )
+    .await;
     client("user_missing")
         .call("GET", "session", "", Value::Null, 403)
         .await;
@@ -380,7 +422,11 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     );
     reports_flow(&pool, &a, &b).await?;
     imports_tests::flow(&pool, &a, &b).await?;
-    business_flow(&pool,&b).await?;
+    business_flow(&pool, &b).await?;
+    assert_eq!(
+        a.call("GET", "search?q=tepung", "", Value::Null, 200).await["data"]["items"],
+        json!([])
+    );
     sqlx::query("UPDATE users SET clerk_user_id='user_new' WHERE id='u'")
         .execute(&pool)
         .await?;
@@ -806,30 +852,183 @@ async fn commerce_flow(
 #[path = "../imports/integration.rs"]
 mod imports_tests;
 
-async fn business_flow(pool:&sqlx::PgPool,b:&Client)->Result<(),sqlx::Error>{
- sqlx::query("INSERT INTO cash_accounts(id,profile_id,name,opening_balance_rp,balance_rp,opening_balance_date) VALUES('flow','b','Kas',1000000,1000000,'2026-01-01')").execute(pool).await?;
- let buyer=b.call("POST","partners","flow-partner",json!({"name":"Mitra","role":"both"}),200).await["data"]["id"].clone();
- let ing=b.call("POST","ingredients","flow-ing",json!({"name":"Tepung","category":"Bahan","base_unit":"g","stock_base":0,"minimum_base":0,"base_unit_price_rp":200}),200).await["data"]["id"].clone();
- let menu=b.call("POST","menus","flow-menu",json!({"name":"Paket","batch_portions":1,"selling_price_rp":150000,"recipe":[{"ingredient_id":ing,"qty_base":100}]}),200).await["data"]["id"].clone();
- let purchase=json!({"supplier_id":buyer,"cash_account_id":"flow","date":"2026-12-12","items":[{"ingredient_id":ing,"qty_base":1000,"total_price_rp":200000}]});
- b.call("POST","purchases","flow-buy",purchase.clone(),200).await;
- b.call("POST","expenses","flow-exp",json!({"title":"Listrik","cash_account_id":"flow","amount_rp":50000,"date":"2026-12-12"}),200).await;
- let mut sale=json!({"customer_id":buyer,"issued_at":"2026-12-12T03:00:00Z","due_at":"2026-12-15T03:00:00Z","tax":{"enabled":false},"items":[{"menu_id":menu,"quantity":2,"unit_price_rp":150000,"price_version":1,"discount_source":"none","discount_rp":0}]});
- let invoice=b.call("POST","invoices","flow-invoice",sale.clone(),200).await;
- let id=invoice["data"]["invoice_id"].as_str().unwrap();
- let balance=||sqlx::query_scalar::<_,i64>("SELECT balance_rp FROM cash_accounts WHERE id='flow'").fetch_one(pool);
- assert_eq!(balance().await?,750000);
- b.call("POST",&format!("invoices/{id}/payment"),"flow-pay",json!({"cash_account_id":"flow","payment_method":"TUNAI","paid_at":"2026-12-12T04:00:00Z"}),200).await;
- sale["items"][0]["quantity"]=json!(1);
- sale["cash_account_id"]=json!("flow");sale["payment_method"]=json!("TUNAI");
- b.call("POST","invoices/cash-sale","flow-sale",sale.clone(),200).await;
- assert_eq!(balance().await?,1200000);
- let range="start_date=2026-12-12&end_date=2026-12-12";
- let report=b.call("GET",&format!("reports/cash-flow?cash_account_id=flow&{range}"),"",Value::Null,200).await;
- for (field,value) in [("opening_balance_rp",1000000),("cash_in_rp",450000),("cash_out_rp",250000),("net_cash_flow_rp",200000),("closing_balance_rp",1200000)]{assert_eq!(report["data"][field],value,"{field}")}
- let summary=b.call("GET",&format!("dashboard/summary?{range}"),"",Value::Null,200).await;
- assert_eq!(summary["data"]["received_revenue_rp"],450000);
- assert_eq!(summary["data"]["total_expenses_rp"],250000);
- assert!(sqlx::query_scalar::<_,bool>("SELECT stock_base=700 FROM ingredients WHERE id=$1").bind(ing.as_str().unwrap()).fetch_one(pool).await?);
- Ok(())
+async fn business_flow(pool: &sqlx::PgPool, b: &Client) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO cash_accounts(id,profile_id,name,opening_balance_rp,balance_rp,opening_balance_date) VALUES('flow','b','Kas',1000000,1000000,'2026-01-01')").execute(pool).await?;
+    let buyer = b
+        .call(
+            "POST",
+            "partners",
+            "flow-partner",
+            json!({"name":"Mitra","role":"both"}),
+            200,
+        )
+        .await["data"]["id"]
+        .clone();
+    let ing=b.call("POST","ingredients","flow-ing",json!({"name":"Tepung","category":"Bahan","base_unit":"g","stock_base":0,"minimum_base":0,"base_unit_price_rp":200}),200).await["data"]["id"].clone();
+    let menu=b.call("POST","menus","flow-menu",json!({"name":"Paket","batch_portions":1,"selling_price_rp":150000,"recipe":[{"ingredient_id":ing,"qty_base":100}]}),200).await["data"]["id"].clone();
+    let mut purchase = json!({"receipt_number":" BON-1 ","supplier_id":buyer,"cash_account_id":"flow","date":"2026-12-12","items":[{"ingredient_id":ing,"qty_base":1000,"total_price_rp":200000}]});
+    let saved = b
+        .call("POST", "purchases", "flow-buy", purchase.clone(), 200)
+        .await;
+    assert_eq!(saved["data"]["receipt_number"], "BON-1");
+    purchase["receipt_number"] = json!("bon-1");
+    let duplicate = b
+        .call("POST", "purchases", "duplicate", purchase.clone(), 409)
+        .await;
+    assert_eq!(duplicate["errors"][0]["code"], "DUPLICATE_RECEIPT");
+    for (field, value) in [
+        ("date", json!("2026-02-31")),
+        ("supplier_id", json!("")),
+        ("receipt_number", json!("é".repeat(33))),
+    ] {
+        let mut bad = purchase.clone();
+        bad[field] = value;
+        b.call("POST", "purchases", "invalid", bad, 400).await;
+    }
+    let mut tiny = purchase.clone();
+    tiny["receipt_number"] = json!("small");
+    tiny["items"][0]["qty_base"] = json!(100000);
+    tiny["items"][0]["total_price_rp"] = json!(1);
+    b.call("POST", "purchases", "tiny", tiny, 400).await;
+    b.call(
+        "PATCH",
+        "menus/recipe",
+        "tiny",
+        json!({"id":menu,"batch_portions":5,"recipe":[{"ingredient_id":ing,"qty_base":0.001}]}),
+        400,
+    )
+    .await;
+    assert_eq!(
+        b.call("GET", "search?q=TEPUNG", "", Value::Null, 200).await["data"]["items"][0]["id"],
+        ing
+    );
+    b.call(
+        "POST",
+        "expenses",
+        "flow-exp",
+        json!({"title":"Listrik","cash_account_id":"flow","amount_rp":50000,"date":"2026-12-12"}),
+        200,
+    )
+    .await;
+    let mut sale = json!({"customer_id":buyer,"issued_at":"2026-12-12T03:00:00Z","due_at":"2026-12-15T03:00:00Z","tax":{"enabled":false},"items":[{"menu_id":menu,"quantity":2,"unit_price_rp":150000,"price_version":1,"discount_source":"none","discount_rp":0}]});
+    let invoice = b
+        .call("POST", "invoices", "flow-invoice", sale.clone(), 200)
+        .await;
+    let id = invoice["data"]["invoice_id"].as_str().unwrap();
+    let balance = || {
+        sqlx::query_scalar::<_, i64>("SELECT balance_rp FROM cash_accounts WHERE id='flow'")
+            .fetch_one(pool)
+    };
+    assert_eq!(balance().await?, 750000);
+    b.call(
+        "POST",
+        &format!("invoices/{id}/payment"),
+        "flow-pay",
+        json!({"cash_account_id":"flow","payment_method":"TUNAI","paid_at":"2026-12-12T04:00:00Z"}),
+        200,
+    )
+    .await;
+    sale["items"][0]["quantity"] = json!(1);
+    sale["cash_account_id"] = json!("flow");
+    sale["payment_method"] = json!("TUNAI");
+    // Fail the last insert after inventory, invoice, payment and ledger writes.
+    sqlx::query(
+        "ALTER TABLE receipts ADD CONSTRAINT fail_last_write CHECK (profile_id <> 'b') NOT VALID",
+    )
+    .execute(pool)
+    .await?;
+    b.call("POST", "invoices/cash-sale", "flow-sale", sale.clone(), 400)
+        .await;
+    assert_eq!(balance().await?, 1050000);
+    assert!(sqlx::query_scalar::<_,bool>("SELECT stock_base=800 AND (SELECT count(*) FROM payments WHERE profile_id='b')=1 AND (SELECT count(*) FROM invoices WHERE profile_id='b')=1 AND (SELECT count(*) FROM cash_movements WHERE profile_id='b')=3 FROM ingredients WHERE id=$1").bind(ing.as_str().unwrap()).fetch_one(pool).await?);
+    sqlx::query("ALTER TABLE receipts DROP CONSTRAINT fail_last_write")
+        .execute(pool)
+        .await?;
+    let mut requests = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let client = Client {
+            app: b.app.clone(),
+            token: b.token.clone(),
+        };
+        let body = sale.clone();
+        requests.spawn(async move {
+            client
+                .call("POST", "invoices/cash-sale", "flow-sale", body, 200)
+                .await["data"]
+                .clone()
+        });
+    }
+    let first = requests.join_next().await.unwrap().unwrap();
+    while let Some(result) = requests.join_next().await {
+        assert_eq!(result.unwrap(), first)
+    }
+    assert_eq!(balance().await?, 1200000);
+    let range = "start_date=2026-12-12&end_date=2026-12-12";
+    let report = b
+        .call(
+            "GET",
+            &format!("reports/cash-flow?cash_account_id=flow&{range}"),
+            "",
+            Value::Null,
+            200,
+        )
+        .await;
+    for (field, value) in [
+        ("opening_balance_rp", 1000000),
+        ("cash_in_rp", 450000),
+        ("cash_out_rp", 250000),
+        ("net_cash_flow_rp", 200000),
+        ("closing_balance_rp", 1200000),
+    ] {
+        assert_eq!(report["data"][field], value, "{field}")
+    }
+    let summary = b
+        .call(
+            "GET",
+            &format!("dashboard/summary?{range}"),
+            "",
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(summary["data"]["received_revenue_rp"], 450000);
+    assert_eq!(summary["data"]["total_expenses_rp"], 250000);
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT stock_base=700 FROM ingredients WHERE id=$1")
+            .bind(ing.as_str().unwrap())
+            .fetch_one(pool)
+            .await?
+    );
+    sale["items"][0]["quantity"] = json!(7);
+    race(b, "invoices/cash-sale", &sale).await;
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT stock_base=0 FROM ingredients WHERE id=$1")
+            .bind(ing.as_str().unwrap())
+            .fetch_one(pool)
+            .await?
+    );
+    purchase.as_object_mut().unwrap().remove("receipt_number");
+    purchase["items"][0]["total_price_rp"] = json!(2250000);
+    race(b, "purchases", &purchase).await;
+    assert_eq!(balance().await?, 0);
+    Ok(())
+}
+
+async fn race(client: &Client, path: &str, body: &Value) {
+    let send = |key: &str| {
+        client.app.clone().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/{path}"))
+                .method("POST")
+                .header("authorization", format!("Bearer {}", client.token))
+                .header("content-type", "application/json")
+                .header("idempotency-key", key)
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+    };
+    let (a, b) = tokio::join!(send("limited-a"), send("limited-b"));
+    let mut results = [a.unwrap().status().as_u16(), b.unwrap().status().as_u16()];
+    results.sort();
+    assert_eq!(results, [200, 409], "{path}");
 }
