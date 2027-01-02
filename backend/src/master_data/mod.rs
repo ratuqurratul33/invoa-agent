@@ -1,3 +1,4 @@
+mod cash;
 #[cfg(test)]
 mod http_tests;
 pub(crate) mod input;
@@ -81,6 +82,8 @@ pub fn router() -> Router<AppState> {
     }
     routes
         .merge(crate::invoices::reads())
+        .route("/api/v1/expenses", get(cash::expenses))
+        .route("/api/v1/cash-accounts/{id}/movements", get(cash::movements))
         .route("/api/v1/menus/{id}", get(inventory::detail))
         .route("/api/v1/ingredients/{id}/price-history", get(history))
         .merge(
@@ -92,6 +95,7 @@ pub fn router() -> Router<AppState> {
                 .route("/api/v1/invoices/{id}/deliver", post(write::handle))
                 .route("/api/v1/invoices/{id}/cancel", post(write::handle))
                 .route("/api/v1/invoices/{id}/payment", post(write::handle))
+                .route("/api/v1/expenses", post(write::handle))
                 .route("/api/v1/purchases", post(write::handle))
                 .route("/api/v1/menus/{id}/hpp-approval", post(write::handle))
                 .route("/api/v1/profile", patch(write::handle))

@@ -1,4 +1,5 @@
 use super::{
+    cash,
     input::{self, Change, Line},
     inventory, sql, success, ResolvedProfile,
 };
@@ -80,6 +81,7 @@ pub(super) async fn handle(
         ));
     }
     enum Mutation {
+        Expense(cash::Expense),
         Inventory(inventory::Command),
         Invoice(Box<invoices::Command>),
         Catalog(Change),
@@ -90,7 +92,9 @@ pub(super) async fn handle(
             errors::failure(id, status, code, message)
         }
     };
-    let mutation = if resource.starts_with("invoices") {
+    let mutation = if resource == "expenses" {
+        Mutation::Expense(cash::parse(&body).ok_or_else(invalid)?)
+    } else if resource.starts_with("invoices") {
         Mutation::Invoice(Box::new(
             invoices::parse(resource, &body).map_err(write_error)?,
         ))
@@ -138,8 +142,9 @@ pub(super) async fn handle(
         return Ok(success(id, saved));
     }
     let result = match mutation {
-        other @ (Mutation::Invoice(_) | Mutation::Inventory(_)) => {
+        other @ (Mutation::Expense(_) | Mutation::Invoice(_) | Mutation::Inventory(_)) => {
             let outcome = match other {
+                Mutation::Expense(e) => cash::record(&mut tx, p, e).await,
                 Mutation::Invoice(cmd) => {
                     invoices::execute(&mut tx, p, target, resource, *cmd).await
                 }

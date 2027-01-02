@@ -293,6 +293,46 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
     );
     inventory_flow(&pool, &a, &b, mid.as_str().unwrap(), &ingredient).await?;
     invoice_flow(&pool, &a, &b, mid.as_str().unwrap()).await?;
+    let expense = json!({"title":"Listrik","amount_rp":100,"cash_account_id":"kas","source":"MANUAL","date":"2026-12-12"});
+    b.call("POST", "expenses", "exp", expense.clone(), 404)
+        .await;
+    b.call("GET", "cash-accounts/kas/movements", "", Value::Null, 404)
+        .await;
+    let balance = || {
+        sqlx::query_scalar::<_, i64>("SELECT balance_rp FROM cash_accounts WHERE id='kas'")
+            .fetch_one(&pool)
+    };
+    let before = balance().await?;
+    let (one, two) = tokio::join!(
+        a.call("POST", "expenses", "exp", expense.clone(), 200),
+        a.call("POST", "expenses", "exp", expense.clone(), 200)
+    );
+    assert_eq!(one["data"], two["data"]);
+    let mut bad = expense.clone();
+    bad["amount_rp"] = json!(before + 1);
+    a.call("POST", "expenses", "exp", bad.clone(), 409).await;
+    a.call("POST", "expenses", "too-much", bad, 409).await;
+    assert_eq!(balance().await?, before - 100);
+    let items = a.call("GET", "expenses", "", Value::Null, 200).await;
+    let records = items["data"]["items"].as_array().unwrap();
+    assert!(records.contains(&one["data"]));
+    assert!(records.iter().any(|i| i["kind"] == "purchase"));
+    assert_eq!(
+        b.call("GET", "expenses", "", Value::Null, 200).await["data"]["items"],
+        json!([])
+    );
+    let ledger = a
+        .call("GET", "cash-accounts/kas/movements", "", Value::Null, 200)
+        .await;
+    assert_eq!(
+        ledger["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["ref_id"] == one["data"]["id"] && m["direction"] == "out")
+            .count(),
+        1
+    );
     a.call("PATCH", "menus", "m", json!({"id":mid,"active":false}), 200)
         .await;
     let catalog = a.call("GET", "menus", "", Value::Null, 200).await;
