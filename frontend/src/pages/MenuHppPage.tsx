@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Calculator, CheckCircle2, FileSpreadsheet, Plus, Sparkles, Tag } from "lucide-react";
+import { currentCampaign } from "../data/campaign";
 import { useApp } from "../data/demoStore";
 import { computeMenuHpp, formatNumber, formatRupiah, roundUpTo500 } from "../utils/format";
 import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
@@ -163,7 +164,7 @@ export function MenuHppPage() {
     );
   }
 
-  const activeCamp = campaigns.find((c) => c.active && c.menuId === menu.id);
+  const activeCamp = currentCampaign(campaigns, menu.id);
   const active = computeMenuHpp(menu, ingredients, "active");
   const simulated = computeMenuHpp(menu, ingredients, "simulated", {
     overrideSellingPriceRp: simPriceOverride ? Number(simPriceOverride) : undefined,

@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 import { useApp } from "../data/demoStore";
 import type { Invoice, InvoiceLine, InvoiceStatus } from "../types/domain";
-import { formatDateId, formatRupiah, todayIso } from "../utils/format";
+import { currentCampaign, businessDate } from "../data/campaign";
+import { formatDateId, formatRupiah } from "../utils/format";
 import { Badge, EmptyState, FilterPills, Modal, PageHeader, StateGate, type BadgeTone } from "../components/ui/Primitives";
 import { CsvImportModal } from "../components/CsvImportModal";
 
@@ -52,7 +53,7 @@ export function InvoicesPage() {
 
   // Draft form state (preserved even while adding inline Mitra!)
   const [customerId, setCustomerId] = useState("");
-  const [dueDate, setDueDate] = useState(todayIso());
+  const [dueDate, setDueDate] = useState(businessDate());
   const [applyTax, setApplyTax] = useState(profile.taxEnabled);
   const [cashSaleMode, setCashSaleMode] = useState(false);
   const [lines, setLines] = useState<InvoiceLine[]>([]);
@@ -96,13 +97,13 @@ export function InvoicesPage() {
     return s + Math.min(l.unitPriceRp, unitDisc) * l.qty;
   }, 0);
   const draftAfterDiscount = Math.max(0, draftSubtotal - draftDiscount);
-  const draftTax = applyTax ? Math.round((draftAfterDiscount * profile.taxPct) / 100) : 0;
+  const draftTax = applyTax ? Math.round((draftAfterDiscount * Math.round(profile.taxPct * 100)) / 10000) : 0;
   const draftTotal = draftAfterDiscount + draftTax;
 
   function addLine() {
     const firstMenu = menus.find(m=>m.active);
     if (!firstMenu) return;
-    const activeCamp = campaigns.find((c) => c.active && c.menuId === firstMenu.id);
+    const activeCamp = currentCampaign(campaigns, firstMenu.id);
     setLines((prev) => [
       ...prev,
       {
@@ -408,7 +409,7 @@ export function InvoicesPage() {
                       onChange={(e)=>{
                         const item=menus.find(m=>m.id===e.target.value);
                         if(!item)return;
-                        const campaign=campaigns.find(c=>c.active && c.menuId===item.id);
+                        const campaign=currentCampaign(campaigns, item.id);
                         setLines(prev=>prev.map((x,i)=>i===idx?{...x,name:item.name,menuId:item.id,
                           priceVersion:item.priceVersion,unitPriceRp:item.sellingPriceRp,campaignId:campaign?.id,
                           campaignDiscountRp:campaign?.discountRp??0,manualDiscountRp:0,discountSource:"none"}:x));

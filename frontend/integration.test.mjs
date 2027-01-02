@@ -613,3 +613,39 @@ test("CSV export uses a bearer token and rejects a JSON response", async () => {
   assert.equal(await (await api.http.csv(path)).text(), "Tanggal,Akun");
   await assert.rejects(client(() => ok({})).http.csv(path), { code: "INVALID_RESPONSE" });
 });
+
+test("campaign dates use WIB, inclusive dates and no ambiguous discount", async () => {
+  const { businessDate, campaignState, currentCampaign } = await import("./src/data/campaign.ts");
+  assert.equal(businessDate(new Date("2027-01-31T17:00:00Z")), "2027-02-01");
+  const c = { id: "c", menuId: "m", startDate: "2027-02-01", endDate: "2027-02-03", active: true };
+  assert.equal(campaignState(c, "2027-01-31"), "Terjadwal");
+  assert.equal(campaignState(c, "2027-02-04"), "Berakhir");
+  assert.equal(currentCampaign([c], "m", c.startDate), c);
+  assert.equal(currentCampaign([c], "m", c.endDate), c);
+  assert.equal(currentCampaign([c,c], "m", c.endDate), undefined);
+  assert.equal(currentCampaign([{...c,active:false}], "m", c.startDate), undefined);
+});
+
+test("audit uses server pages and keeps system events distinct", async () => {
+  const { readAudit } = await import("./src/data/snapshot.ts");
+  const api = client(url => {
+    assert.ok(url.endsWith("/audit-logs?page=2"));
+    return ok({items:[{id:"a",actor:"Sistem",source:"system",detail:"settings",action:"PATCH settings",created_at:"2027-02-01"}],page:2,total_pages:3});
+  });
+  const logs = await readAudit(api, new AbortController().signal, 2);
+  assert.equal(logs.items[0].source,"SYSTEM");
+  assert.equal(logs.totalPages,3);
+});
+
+test("campaign overlap is actionable and settings save in one request", async () => {
+  const api=client((url,init)=>{
+    assert.ok(init.headers.get("Idempotency-Key"));
+    if (url.endsWith("/campaigns")) return Response.json({ errors:[{code:"CAMPAIGN_OVERLAP"}] },{status:409});
+    assert.ok(url.endsWith("/settings"));
+    assert.equal(init.method,"PATCH");
+    assert.deepEqual(JSON.parse(init.body),{name:"Kedai",tax_pct:11.25,tax_enabled:true});
+    return ok({tax_enabled:true});
+  });
+  await assert.rejects(api.write("campaigns",{name:"Promo"}),{code:"CAMPAIGN_OVERLAP"});
+  await api.write("settings",{name:"Kedai",tax_pct:11.25,tax_enabled:true},"patch");
+});

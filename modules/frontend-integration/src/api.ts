@@ -10,6 +10,7 @@ export type ApiConfig = {
 
 const messages = {
   ...sharedMessages,
+  CAMPAIGN_OVERLAP: "Periode campaign untuk menu ini bertabrakan. Pilih tanggal lain atau nonaktifkan promo sebelumnya.",
   UNAUTHENTICATED: "Sesi berakhir. Silakan masuk kembali.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",
   AMBIGUOUS_ENTITY: "Data ambigu. Pilih item yang lebih spesifik.",

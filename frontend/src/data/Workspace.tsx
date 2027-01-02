@@ -135,7 +135,7 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         voaOpen,
         setVoaOpen,
         uiMode: "normal",
-        remote: { api, refresh, busy, dashboard: s.dashboard },
+        remote: { api, refresh, busy, dashboard: s.dashboard, auditPage: s.auditPage, saveBusiness: fields => change("settings", fields, "patch") },
         recordExpense: (x) =>
           save(
             () =>

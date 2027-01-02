@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react";
 import { Percent, Plus, Power, Tag } from "lucide-react";
 import { useApp } from "../data/demoStore";
-import { formatDateId, formatRupiah, todayIso } from "../utils/format";
+import { businessDate, campaignState } from "../data/campaign";
+import { formatDateId, formatRupiah } from "../utils/format";
 import { Badge, EmptyState, Modal, PageHeader, StateGate } from "../components/ui/Primitives";
 
 export function CampaignsPage() {
-  const { uiMode, setUiMode, campaigns, menus, addCampaign, toggleCampaignActive } = useApp();
+  const { uiMode, setUiMode, campaigns, menus: allMenus, addCampaign, toggleCampaignActive, remote, notify } = useApp();
+  const menus = allMenus.filter(m => m.active);
+  const overlaps = (menu: string, start: string, end: string, ignore?: string) =>
+    campaigns.some(c => c.id !== ignore && c.menuId === menu && c.active && c.startDate <= end && c.endDate >= start);
+  const conflict = () => notify("error", "Periode campaign menu ini bertabrakan.");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [menuId, setMenuId] = useState(menus[0]?.id ?? "");
   const [discountRp, setDiscountRp] = useState("2000");
-  const [startDate, setStartDate] = useState(todayIso());
-  const [endDate, setEndDate] = useState("2027-01-31");
+  const [startDate, setStartDate] = useState(businessDate);
+  const [endDate, setEndDate] = useState(businessDate);
 
   useEffect(() => {
     if (menus.length > 0 && !menus.some((m) => m.id === menuId)) {
@@ -19,16 +24,18 @@ export function CampaignsPage() {
     }
   }, [menus, menuId]);
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
-    addCampaign({
+    if (overlaps(menuId, startDate, endDate)) return conflict();
+    const saved = await addCampaign({
       name,
       menuId,
-      discountRp: Math.max(100, Number(discountRp) || 0),
+      discountRp: Number(discountRp),
       startDate,
       endDate,
     });
+    if (saved === false) return;
     setName("");
     setOpen(false);
   }
@@ -68,7 +75,8 @@ export function CampaignsPage() {
         ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {campaigns.map((c) => {
-            const menu = menus.find((m) => m.id === c.menuId);
+            const state = campaignState(c);
+            const menu = allMenus.find((m) => m.id === c.menuId);
             return (
               <div key={c.id} className={`invoa-card p-5 hover:border-cobalt/35 ${!c.active ? "opacity-60" : ""}`}>
                 <div className="flex items-start justify-between gap-2">
@@ -83,7 +91,7 @@ export function CampaignsPage() {
                       </p>
                     </div>
                   </div>
-                  <Badge tone={c.active ? "green" : "slate"}>{c.active ? "Aktif" : "Nonaktif"}</Badge>
+                  <Badge tone={state === "Aktif" ? "green" : "slate"}>{state}</Badge>
                 </div>
 
                 <div className="mt-4 flex items-center justify-between rounded-xl bg-[var(--invoa-surface-alt)] p-3 text-xs">
@@ -100,9 +108,13 @@ export function CampaignsPage() {
                   <button
                     type="button"
                     className="invoa-btn invoa-btn-ghost min-h-[36px] px-3 text-xs"
-                    onClick={() => toggleCampaignActive(c.id)}
+                    disabled={remote?.busy || state === "Berakhir"}
+                    onClick={() => {
+                      if (!c.active && overlaps(c.menuId, c.startDate, c.endDate, c.id)) return conflict();
+                      void toggleCampaignActive(c.id);
+                    }}
                   >
-                    <Power className="h-3.5 w-3.5" /> {c.active ? "Nonaktifkan" : "Aktifkan"}
+                    <Power className="h-3.5 w-3.5" /> {state === "Berakhir" ? state : c.active ? "Nonaktifkan" : "Aktifkan"}
                   </button>
                 </div>
               </div>
@@ -116,12 +128,12 @@ export function CampaignsPage() {
         <form onSubmit={handleSave} className="space-y-3">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold">Nama Campaign *</span>
-            <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="invoa-input" placeholder="Promo Akhir Bulan" />
+            <input type="text" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} className="invoa-input" placeholder="Promo Akhir Bulan" />
           </label>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Menu Sasaran</span>
-              <select value={menuId} onChange={(e) => setMenuId(e.target.value)} className="invoa-input">
+              <select required value={menuId} onChange={(e) => setMenuId(e.target.value)} className="invoa-input">
                 {menus.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -131,22 +143,22 @@ export function CampaignsPage() {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Diskon/Item (Rp)</span>
-              <input type="number" min={100} value={discountRp} onChange={(e) => setDiscountRp(e.target.value)} className="invoa-input tabular-nums" />
+              <input type="number" required min={100} max={menus.find(m => m.id === menuId)?.sellingPriceRp} value={discountRp} onChange={(e) => setDiscountRp(e.target.value)} className="invoa-input tabular-nums" />
             </label>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Mulai</span>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="invoa-input" />
+              <input type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)} className="invoa-input" />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-semibold">Selesai</span>
-              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="invoa-input" />
+              <input type="date" required min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} className="invoa-input" />
             </label>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="invoa-btn invoa-btn-secondary" onClick={() => setOpen(false)}>Batal</button>
-            <button type="submit" className="invoa-btn invoa-btn-primary">Simpan Campaign</button>
+            <button type="submit" disabled={remote?.busy || !menus.length} className="invoa-btn invoa-btn-primary">Simpan Campaign</button>
           </div>
         </form>
       </Modal>

@@ -162,6 +162,7 @@ export interface ExpenseRecord {
 }
 
 export interface Campaign {
+  status?: "scheduled" | "active" | "inactive" | "ended";
   id: string;
   name: string;
   menuId: string;
@@ -174,7 +175,7 @@ export interface Campaign {
 export interface AuditLog {
   id: string;
   actor: string;
-  source: AuditSource;
+  source: AuditSource | "SYSTEM";
   action: string;
   detail: string;
   createdAt: string;

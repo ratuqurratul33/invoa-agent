@@ -1,3 +1,4 @@
+import { readAudit } from "../data/snapshot";
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -46,7 +47,8 @@ export function SettingsAuditPage() {
     updateProfileTax,
     updateProfileDetails,
     changePassword,
-    auditLogs,
+    remote,
+    auditLogs: initialLogs,
     resetDemo,
     notify,
   } = useApp();
@@ -81,8 +83,26 @@ export function SettingsAuditPage() {
   const [pwSuccess, setPwSuccess] = useState(false);
 
   // 5. Audit & Danger Zone state
+  const [page, setPage] = useState(1);
+  const [auditResult, setAuditResult] = useState<Awaited<ReturnType<typeof readAudit>>>();
+  const [auditFailed, setAuditFailed] = useState(false);
+  const api = remote?.api;
+  const first = remote?.auditPage;
+  useEffect(() => {
+    setAuditResult(undefined);
+    setAuditFailed(false);
+    if (!api || page === 1) return;
+    const controller = new AbortController();
+    readAudit(api, controller.signal, page).then(
+      data => { if (!controller.signal.aborted) setAuditResult(data); },
+      () => { if (!controller.signal.aborted) setAuditFailed(true); },
+    );
+    return () => controller.abort();
+  }, [api, page, first]);
+  const current = page === 1 ? first : auditResult?.page === page ? auditResult : undefined;
+  const auditLogs = remote ? current?.items ?? [] : initialLogs;
   const [auditSearch, setAuditSearch] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<"ALL" | AuditSource>("ALL");
+  const [sourceFilter, setSourceFilter] = useState<"ALL" | "SYSTEM" | AuditSource>("ALL");
   const [dangerOpen, setDangerOpen] = useState(false);
   const [confirmName, setConfirmName] = useState("");
 
@@ -119,7 +139,7 @@ export function SettingsAuditPage() {
 
   function handleSavePersonal(e: React.FormEvent) {
     e.preventDefault();
-    if (!ownerName.trim()) return;
+    if (remote || !ownerName.trim()) return;
     updateProfileDetails({
       ownerName: ownerName.trim(),
       ownerPhone: ownerPhone.trim() || undefined,
@@ -129,6 +149,14 @@ export function SettingsAuditPage() {
   function handleSaveBusiness(e: React.FormEvent) {
     e.preventDefault();
     if (!bizName.trim()) return;
+    if (remote) {
+      void remote.saveBusiness({
+        name: bizName.trim(), business_phone: bizPhone.trim(), address: address.trim(),
+        invoice_prefix: invoicePrefix.trim().toUpperCase() || "INV",
+        tax_enabled: taxEnabled, tax_pct: Number(taxPct),
+      });
+      return;
+    }
     updateProfileDetails({
       name: bizName.trim(),
       businessPhone: bizPhone.trim() || undefined,
@@ -172,10 +200,15 @@ export function SettingsAuditPage() {
 
   function exportAuditCsv() {
     const header = "Tanggal,Aktor,Sumber,Aksi,Keterangan\n";
+    const cell = (s: string) => {
+      const plain = s.replace(/[\r\n\t\0]/g, " ");
+      const guard = /^[\s\u200b]*[=+@＝＋－＠-]/.test(plain) ? "'" : "";
+      return '"' + guard + plain.replace(/"/g, '""') + '"';
+    };
     const rows = filteredLogs
       .map(
         (l) =>
-          `${l.createdAt.slice(0, 10)},"${l.actor.replace(/"/g, '""')}",${l.source},"${l.action.replace(/"/g, '""')}","${l.detail.replace(/"/g, '""')}"`,
+          [l.createdAt.slice(0,10),l.actor,l.source,l.action,l.detail].map(cell).join(","),
       )
       .join("\n");
     const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
@@ -265,7 +298,7 @@ export function SettingsAuditPage() {
                     <input
                       type="text"
                       required
-                      value={ownerName}
+                      disabled={!!remote} value={ownerName}
                       onChange={(e) => setOwnerName(e.target.value)}
                       className="invoa-input"
                     />
@@ -274,7 +307,7 @@ export function SettingsAuditPage() {
                     <span className="mb-1.5 block text-xs font-semibold">No. WhatsApp / Telepon</span>
                     <input
                       type="tel"
-                      value={ownerPhone}
+                      disabled={!!remote} value={ownerPhone}
                       onChange={(e) => setOwnerPhone(e.target.value)}
                       placeholder="+62 812-xxxx-xxxx"
                       className="invoa-input"
@@ -298,7 +331,7 @@ export function SettingsAuditPage() {
                 </label>
 
                 <div className="flex justify-end border-t border-[var(--invoa-border)] pt-4">
-                  <button type="submit" className="invoa-btn invoa-btn-primary">
+                  <button disabled={!!remote} type="submit" className="invoa-btn invoa-btn-primary">
                     Simpan Perubahan
                   </button>
                 </div>
@@ -344,7 +377,7 @@ export function SettingsAuditPage() {
                       <span className="mb-1.5 block text-xs font-semibold">Kota</span>
                       <input
                         type="text"
-                        value={city}
+                        disabled={!!remote} value={city}
                         onChange={(e) => setCity(e.target.value)}
                         placeholder="Bogor"
                         className="invoa-input"
@@ -354,7 +387,7 @@ export function SettingsAuditPage() {
                       <span className="mb-1.5 block text-xs font-semibold">NPWP / NIK (Opsional)</span>
                       <input
                         type="text"
-                        value={taxId}
+                        disabled={!!remote} value={taxId}
                         onChange={(e) => setTaxId(e.target.value)}
                         placeholder="00.000.000.0-000.000"
                         className="invoa-input font-mono text-xs"
@@ -397,7 +430,7 @@ export function SettingsAuditPage() {
                     <span className="mb-1.5 block text-xs font-semibold">Nama Bank / E-Wallet</span>
                     <input
                       type="text"
-                      value={bankName}
+                      disabled={!!remote} value={bankName}
                       onChange={(e) => setBankName(e.target.value)}
                       placeholder="BCA / Mandiri / BRI"
                       className="invoa-input"
@@ -407,7 +440,7 @@ export function SettingsAuditPage() {
                     <span className="mb-1.5 block text-xs font-semibold">Nomor Rekening</span>
                     <input
                       type="text"
-                      value={bankAccountNo}
+                      disabled={!!remote} value={bankAccountNo}
                       onChange={(e) => setBankAccountNo(e.target.value)}
                       placeholder="1234567890"
                       className="invoa-input font-mono"
@@ -417,7 +450,7 @@ export function SettingsAuditPage() {
                     <span className="mb-1.5 block text-xs font-semibold">Atas Nama</span>
                     <input
                       type="text"
-                      value={bankAccountHolder}
+                      disabled={!!remote} value={bankAccountHolder}
                       onChange={(e) => setBankAccountHolder(e.target.value)}
                       placeholder={bizName || "Nama pemilik rekening"}
                       className="invoa-input"
@@ -440,7 +473,7 @@ export function SettingsAuditPage() {
                     <input
                       type="number"
                       min={0}
-                      max={25}
+                      required step="0.01" max={100}
                       value={taxPct}
                       onChange={(e) => setTaxPct(e.target.value)}
                       className="invoa-input w-20 text-center tabular-nums"
@@ -449,7 +482,8 @@ export function SettingsAuditPage() {
                 </div>
 
                 <div className="mt-5 flex justify-end">
-                  <button type="submit" className="invoa-btn invoa-btn-primary">
+                  {remote && <span className="mr-3 text-xs">Kolom nonaktif belum tersedia di server.</span>}
+                  <button disabled={remote?.busy} type="submit" className="invoa-btn invoa-btn-primary">
                     Simpan Profil Usaha
                   </button>
                 </div>
@@ -649,7 +683,7 @@ export function SettingsAuditPage() {
                     ariaLabel="Filter sumber audit log"
                     value={sourceFilter}
                     onChange={setSourceFilter}
-                    items={(["ALL", "MANUAL", "CSV", "OCR", "AI"] as const).map((src) => ({
+                    items={(["ALL", "MANUAL", "CSV", "OCR", "AI", "SYSTEM"] as const).map((src) => ({
                       id: src,
                       label: src === "ALL" ? "Semua" : src,
                       count:
@@ -660,10 +694,17 @@ export function SettingsAuditPage() {
                   />
                 </div>
 
+                {remote && (
+                  <div className="flex items-center justify-between gap-2 py-2 text-xs">
+                    <button type="button" disabled={page <= 1} onClick={() => setPage(page-1)}>Sebelumnya</button>
+                    <span>Halaman {page} / {Math.max(1,current?.totalPages ?? first?.totalPages ?? 1)} · Filter dan CSV untuk halaman ini</span>
+                    <button type="button" disabled={!current || page >= current.totalPages} onClick={() => setPage(page+1)}>Berikutnya</button>
+                  </div>
+                )}
                 <div className="max-h-[420px] divide-y divide-[var(--invoa-border)] overflow-y-auto text-xs">
                   {filteredLogs.length === 0 ? (
                     <p className="py-8 text-center text-[var(--invoa-muted)]">
-                      Tidak ada catatan audit yang cocok dengan filter.
+                      {auditFailed ? "Audit gagal dimuat. Kembali ke halaman sebelumnya." : remote && !current ? "Memuat audit…" : "Tidak ada catatan audit yang cocok dengan filter."}
                     </p>
                   ) : (
                     filteredLogs.map((log) => (
