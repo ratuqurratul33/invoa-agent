@@ -8,8 +8,8 @@ pub(super) const UPDATE_PARTNER: &str = "UPDATE partners
 SET name=coalesce($3,name),
     role=coalesce($4,role),
     phone=coalesce($5,phone),
-    address=coalesce($6,address),
-    notes=coalesce($7,notes),email=nullif(coalesce($9,email),''),
+    address=nullif(coalesce($6,address),''),
+    notes=nullif(coalesce($7,notes),''),email=nullif(coalesce($9,email),''),
     is_active=coalesce($8,is_active),updated_at=now()
 WHERE profile_id=$1 AND id=$2";
 

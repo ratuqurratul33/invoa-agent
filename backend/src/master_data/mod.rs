@@ -50,10 +50,10 @@ pub async fn profile(
     Extension(scope): Extension<ResolvedProfile>,
 ) -> Result<Json<Value>, Failure> {
     let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
-    let row=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',p.id,'name',p.name,'business_phone',p.business_phone,'address',p.address,'invoice_prefix',p.invoice_prefix,
- 'default_tax_enabled',p.default_tax_enabled,'default_tax_name',p.default_tax_name,'default_tax_rate_pct',p.default_tax_rate_pct,'currency',p.currency,'owner_name',u.display_name)
+    let row=sqlx::query_scalar::<_,Value>("SELECT jsonb_strip_nulls(jsonb_build_object('id',p.id,'name',p.name,'business_phone',p.business_phone,'address',p.address,'invoice_prefix',p.invoice_prefix,
+ 'default_tax_enabled',p.default_tax_enabled,'default_tax_name',p.default_tax_name,'default_tax_rate_pct',p.default_tax_rate_pct,'currency',p.currency,'owner_name',u.display_name))
  FROM business_profiles p JOIN users u ON u.id=p.owner_user_id WHERE p.id=$1 AND u.id=$2")
- .bind(scope.profile_id()).bind(scope.user_id()).fetch_one(pool).await.map_err(|e|errors::database(id,e))?;
+ .bind(scope.profile_id()).bind(scope.user_id()).fetch_optional(pool).await.map_err(|e|errors::database(id,e))?.ok_or_else(||errors::failure(id,StatusCode::FORBIDDEN,"FORBIDDEN","Akses profil ditolak."))?;
     Ok(success(id, row))
 }
 

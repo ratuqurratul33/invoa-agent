@@ -46,7 +46,7 @@ SELECT jsonb_build_object(
  'discounts',ARRAY(SELECT ci.discount_amount_rp FROM campaign_items ci JOIN campaigns c
  ON (ci.profile_id,ci.campaign_id)=(c.profile_id,c.id)
  WHERE ci.profile_id=m.profile_id AND ci.menu_item_id=m.id AND c.status='active'
- AND CURRENT_DATE BETWEEN c.start_date AND c.end_date),
+ AND (now() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN c.start_date AND c.end_date),
  'ingredients',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM materials i),'[]'),
  'components',coalesce((SELECT jsonb_agg(to_jsonb(c)||jsonb_build_object('lines',
  coalesce((SELECT jsonb_agg(jsonb_build_object('ingredient_id',l.ingredient_id,'qty',l.qty_base,'unit',l.base_unit)

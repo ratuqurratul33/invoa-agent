@@ -189,6 +189,10 @@ pub(super) async fn handle(
                 Some(snapshot(&mut tx, p, resource, &item).await.map_err(db)?)
             };
             if let Change::Partner(x) = &change {
+                if !create && x.role.is_some() {
+                    sqlx::query("SELECT id FROM partners WHERE profile_id=$1 AND id=$2 FOR UPDATE")
+                        .bind(p).bind(&item).fetch_one(&mut *tx).await.map_err(db)?;
+                }
                 if !create
                     && x.role.is_some()
                     && sqlx::query_scalar::<_, bool>(sql::ROLE_IN_USE)

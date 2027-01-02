@@ -72,6 +72,8 @@ pub(super) async fn execute(
         Command::Approval(approval) => approval,
     };
     let p = scope.profile_id();
+    sqlx::query("SELECT id FROM menu_items WHERE profile_id=$1 AND id=$2 AND is_available FOR UPDATE")
+        .bind(p).bind(menu).fetch_one(&mut *c).await?;
     match command {
         Approval::BasePrice {
             ingredient_id,
@@ -80,7 +82,7 @@ pub(super) async fn execute(
             let old = sqlx::query(
                 "SELECT i.price_version,i.base_unit_price_rp::text AS price,
  i.base_unit_price_rp=i.latest_purchase_price_rp AS unchanged
- FROM ingredients i WHERE i.profile_id=$1 AND i.id=$2 AND EXISTS (
+ FROM ingredients i WHERE i.profile_id=$1 AND i.id=$2 AND i.is_active AND EXISTS (
  SELECT 1 FROM menu_compositions m JOIN recipe_lines l
  ON (m.profile_id,m.recipe_component_id)=(l.profile_id,l.recipe_component_id)
  WHERE m.profile_id=i.profile_id AND m.menu_item_id=$3 AND l.ingredient_id=i.id)

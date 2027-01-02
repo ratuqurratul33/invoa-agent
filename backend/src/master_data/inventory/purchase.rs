@@ -60,6 +60,9 @@ pub(crate) fn parse(body: &Value) -> Result<ValidatedPurchase, Error> {
             "Nomor bon belum didukung. Tunggu migration sebelum mengirim nomor bon.",
         ));
     }
+    let fmt=time::format_description::parse_borrowed::<2>("[year]-[month]-[day]").map_err(|_|invalid())?;
+    let parsed=time::Date::parse(&request.date,&fmt).map_err(|_|invalid())?;
+    if parsed.year()<1{return Err(invalid())}
     let date = request.date.as_bytes();
     if date.len() != 10
         || !date.iter().enumerate().all(|(i, ch)| {
@@ -154,6 +157,7 @@ pub(crate) async fn record_purchase(
             unit.base_unit(),
         )
         .map_err(|_| invalid())?;
+        if scaled == 0 { return Err(invalid()); }
         let price = format!("{}.{:04}", scaled / PRICE_SCALE, scaled % PRICE_SCALE);
         let qty = line.qty_base.to_string();
         sqlx::query("INSERT INTO purchase_lines(id,profile_id,purchase_id,ingredient_id,qty_base,total_price_rp,unit_price_rp)
@@ -175,9 +179,9 @@ pub(crate) async fn record_purchase(
     }
     sqlx::query("UPDATE cash_accounts SET balance_rp=balance_rp-$3,updated_at=now() WHERE profile_id=$1 AND id=$2")
  .bind(p).bind(&req.cash_account_id).bind(total).execute(&mut *c).await?;
-    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,source_channel)
- VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'purchase',$4,$5)")
- .bind(p).bind(&req.cash_account_id).bind(total).bind(&id).bind(source).execute(c).await?;
+    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,source_channel,occurred_at)
+ VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'purchase',$4,$5,$6::text::date::timestamp AT TIME ZONE 'Asia/Jakarta')")
+ .bind(p).bind(&req.cash_account_id).bind(total).bind(&id).bind(source).bind(&req.date).execute(c).await?;
     Ok(Outcome {
         kind: "purchases",
         before: Some(json!({"balance_rp":balance})),

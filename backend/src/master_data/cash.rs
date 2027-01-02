@@ -52,8 +52,8 @@ pub(crate) async fn record(c: &mut PgConnection, p: &str, e: Expense, channel:&s
  .bind(&id).bind(p).bind(&e.cash_account_id).bind(&e.title).bind(e.amount_rp).bind(&e.date).bind(channel).execute(&mut *c).await?;
     sqlx::query("UPDATE cash_accounts SET balance_rp=balance_rp-$3, updated_at=now() WHERE profile_id=$1 AND id=$2")
  .bind(p).bind(&e.cash_account_id).bind(e.amount_rp).execute(&mut *c).await?;
-    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,notes,source_channel) VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'expense',$4,$5,$6)")
- .bind(p).bind(&e.cash_account_id).bind(e.amount_rp).bind(&id).bind(&e.title).bind(channel).execute(c).await?;
+    sqlx::query("INSERT INTO cash_movements(id,profile_id,cash_account_id,direction,amount_rp,source_type,source_id,notes,source_channel,occurred_at) VALUES(gen_random_uuid()::text,$1,$2,'out',$3,'expense',$4,$5,$6,$7::text::date::timestamp AT TIME ZONE 'Asia/Jakarta')")
+ .bind(p).bind(&e.cash_account_id).bind(e.amount_rp).bind(&id).bind(&e.title).bind(channel).bind(&e.date).execute(c).await?;
     let data = json!({"id":id,"account_id":e.cash_account_id,"title":e.title,"amount_rp":e.amount_rp,"date":e.date,"kind":"operational","source":channel,"is_historical":false});
     Ok(Outcome {
         kind: "expenses",
