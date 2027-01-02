@@ -530,6 +530,7 @@ test("partnerPayload strips unsupported UI fields for strict backend validation 
       name: "Bu Sari",
       role: "customer",
       phone: "0812",
+      email: "sari@example.test",
       address: "Jl. Braga 10",
       note: "Langganan",
     },

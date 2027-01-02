@@ -303,13 +303,14 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     stockMovements: [],
   };
 }
-const PARTNER_PAYLOAD_KEYS = ["name", "role", "phone", "address", "note"] as const;
+const PARTNER_PAYLOAD_KEYS = ["name", "role", "phone", "email", "address", "note"] as const;
 
 // Strip UI-only partner fields so strict backend deserialization accepts the payload.
 export function partnerPayload(input: {
   name?: string;
   role?: "customer" | "supplier" | "both";
   phone?: string;
+  email?: string;
   address?: string;
   note?: string;
 }): Record<string, unknown> {

@@ -1,0 +1,333 @@
+use super::*;
+use axum::{
+    body::{to_bytes, Body},
+    http::Request,
+};
+use invoa_agent_security::auth::Verifier;
+use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use rsa::{
+    pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding},
+    PrivateKey,
+};
+use tower::ServiceExt;
+
+const ORIGIN: &str = "https://invoa.test";
+const ISSUER: &str = "https://clerk.invoa.test";
+
+struct Client {
+    app: Router,
+    token: String,
+}
+impl Client {
+    async fn call(&self, method: &str, path: &str, key: &str, body: Value, status: u16) -> Value {
+        let mut req = Request::builder()
+            .uri(format!("/api/v1/{path}"))
+            .method(method)
+            .header("authorization", format!("Bearer {}", self.token))
+            .header("content-type", "application/json")
+            .header("x-profile-id", "b");
+        if !key.is_empty() {
+            req = req.header("idempotency-key", key);
+        }
+        let response = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let actual = response.status();
+        let request = response.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let data: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 100000).await.unwrap()).unwrap();
+        assert_eq!(actual.as_u16(), status, "{method} {path} {data}");
+        assert_eq!(data["request_id"], request);
+        data
+    }
+}
+
+#[tokio::test]
+#[ignore = "Requires disposable PostgreSQL via TEST_DB"]
+async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
+    let (admin, name, pool) = tests::database().await?;
+    sqlx::raw_sql(
+        "INSERT INTO users(id,email,display_name,clerk_user_id) VALUES
+ ('u','a@example.invalid','A','user_a'),('v','b@example.invalid','B','user_b');
+ INSERT INTO business_profiles(id,name,owner_user_id) VALUES ('a','A','u'),('b','B','v');",
+    )
+    .execute(&pool)
+    .await?;
+    let private = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
+    let public = private
+        .to_public_key()
+        .to_public_key_pem(LineEnding::LF)
+        .unwrap();
+    let signing =
+        EncodingKey::from_rsa_pem(private.to_pkcs8_pem(LineEnding::LF).unwrap().as_bytes())
+            .unwrap();
+    let verifier = Verifier::new(ISSUER, ORIGIN, &public).unwrap();
+    let app = crate::routes::router(
+        vec![ORIGIN.parse().unwrap()],
+        AppState {
+            pool: Some(pool.clone()),
+            verifier: Some(verifier),
+        },
+    );
+    let client = |sub: &str| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let token=encode(&Header::new(Algorithm::RS256),&json!({"iss":ISSUER,"sub":sub,"sid":"sess_a","azp":ORIGIN,"nbf":now-60,"exp":now+300,"profile_id":"b"}),&signing).unwrap();
+        Client {
+            app: app.clone(),
+            token,
+        }
+    };
+    let a = client("user_a");
+    let b = client("user_b");
+    client("user_missing")
+        .call("GET", "session", "", Value::Null, 403)
+        .await;
+    assert_eq!(
+        a.call("GET", "session", "", Value::Null, 200).await["data"]["profile_id"],
+        "a"
+    );
+    a.call("PATCH", "profile", "", json!({"name":"Shop"}), 400)
+        .await;
+    a.call("PATCH", "profile", "profile", json!({"name":"Shop"}), 200)
+        .await;
+    assert_eq!(
+        a.call("GET", "profile", "", Value::Null, 200).await["data"]["name"],
+        "Shop"
+    );
+    a.call("PATCH","profile","settings",json!({"address":"Bogor","business_phone":"123","default_tax_enabled":true,"invoice_prefix":"AB"}),200).await;
+    let details = a.call("GET", "profile", "", Value::Null, 200).await;
+    assert_eq!(details["data"]["invoice_prefix"], "AB");
+    assert_eq!(details["data"]["default_tax_enabled"], true);
+    a.call(
+        "PATCH",
+        "profile",
+        "settings",
+        json!({"invoice_prefix":"bad prefix"}),
+        400,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "profile",
+        "large",
+        json!({"name":"x".repeat(262144)}),
+        413,
+    )
+    .await;
+    let partner = json!({"name":"Toko","role":"both"});
+    let (x, y) = tokio::join!(
+        a.call("POST", "partners", "k", partner.clone(), 200),
+        a.call("POST", "partners", "k", partner.clone(), 200)
+    );
+    assert_eq!(x["data"], y["data"]);
+    assert_ne!(x["request_id"], y["request_id"]);
+    a.call(
+        "POST",
+        "partners",
+        "k",
+        json!({"name":" Toko ","role":"both"}),
+        200,
+    )
+    .await;
+    a.call("POST", "partners", "k", json!({"role":"bad"}), 400)
+        .await;
+    let id = &x["data"]["id"];
+    assert_eq!(
+        a.call("GET", "partners?role=customer", "", Value::Null, 200)
+            .await["data"]["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_ne!(
+        b.call("POST", "partners", "k", partner.clone(), 200).await["data"]["id"],
+        *id
+    );
+    assert_eq!(
+        a.call(
+            "POST",
+            "partners",
+            "k",
+            json!({"name":"Changed","role":"customer"}),
+            409
+        )
+        .await["errors"][0]["code"],
+        "DUPLICATE_REQUEST"
+    );
+    a.call(
+        "PATCH",
+        "partners",
+        "k",
+        json!({"id":id,"active":false}),
+        200,
+    )
+    .await;
+    b.call(
+        "PATCH",
+        "partners",
+        "k",
+        json!({"id":id,"active":false}),
+        404,
+    )
+    .await;
+    a.call(
+        "POST",
+        "partners",
+        "bad",
+        json!({"name":"A","role":"supplier","profile_id":"b"}),
+        400,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "partners",
+        "email",
+        json!({"id":id,"email":"a@example.invalid"}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        a.call("GET", "partners", "", Value::Null, 200).await["data"]["items"][0]["email"],
+        "a@example.invalid"
+    );
+    a.call("GET", "ingredients/%00/price-history", "", Value::Null, 400)
+        .await;
+    sqlx::query("INSERT INTO cash_accounts(id,profile_id,name) VALUES ('cash','a','Kas')")
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO purchases(id,profile_id,supplier_id,cash_account_id,purchase_date,total_rp) VALUES ('p','a',$1,'cash',current_date,100)").bind(id.as_str().unwrap()).execute(&pool).await?;
+    let blocked = a
+        .call(
+            "PATCH",
+            "partners",
+            "role",
+            json!({"id":id,"role":"customer"}),
+            409,
+        )
+        .await;
+    assert_eq!(blocked["errors"][0]["code"], "IN_USE");
+    let ing = json!({"name":"Gula","category":"Bahan","base_unit":"g","stock_base":100,"minimum_base":0,"base_unit_price_rp":1.2345});
+    let ingredient = a.call("POST", "ingredients", "i", ing.clone(), 200).await["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    a.call("POST", "ingredients", "i", ing.clone(), 200).await;
+    let mut dupe = ing;
+    dupe["name"] = json!(" gula ");
+    a.call("POST", "ingredients", "duplicate", dupe, 409).await;
+    a.call(
+        "PATCH",
+        "ingredients",
+        "i",
+        json!({"id":ingredient,"minimum_base":3.5}),
+        200,
+    )
+    .await;
+    let path = format!("ingredients/{ingredient}/price-history");
+    assert_eq!(
+        a.call("GET", &path, "", Value::Null, 200).await["data"]["items"][0]["unit_price_rp"],
+        1.2345
+    );
+    b.call("GET", &path, "", Value::Null, 404).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM stock_movements")
+            .fetch_one(&pool)
+            .await?,
+        1
+    );
+    let menu =
+        json!({"name":"Kue","batch_portions":5,"selling_price_rp":3000,"packaging_cost_rp":100});
+    let mid = a.call("POST", "menus", "m", menu.clone(), 200).await["data"]["id"].clone();
+    let recipe = json!([{"ingredient_id":ingredient,"qty_base":2.5}]);
+    a.call(
+        "PATCH",
+        "menus/recipe",
+        "r",
+        json!({"id":mid,"batch_portions":5,"recipe":recipe}),
+        200,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "menus/recipe",
+        "empty",
+        json!({"id":mid,"batch_portions":5,"recipe":[]}),
+        400,
+    )
+    .await;
+    a.call(
+        "PATCH",
+        "ingredients",
+        "off",
+        json!({"id":ingredient,"active":false}),
+        200,
+    )
+    .await;
+    let replace = json!({"id":mid,"batch_portions":5,"recipe":recipe});
+    a.call("PATCH", "menus/recipe", "retry", replace.clone(), 400)
+        .await;
+    a.call(
+        "PATCH",
+        "ingredients",
+        "on",
+        json!({"id":ingredient,"active":true}),
+        200,
+    )
+    .await;
+    a.call("PATCH", "menus/recipe", "retry", replace, 200).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM recipe_components")
+            .fetch_one(&pool)
+            .await?,
+        1
+    );
+    a.call("PATCH", "menus", "m", json!({"id":mid,"active":false}), 200)
+        .await;
+    let catalog = a.call("GET", "menus", "", Value::Null, 200).await;
+    assert_eq!(catalog["data"]["items"][0]["recipe"], recipe);
+    assert_eq!(
+        catalog["data"]["items"][0]["batch_portions"]
+            .as_f64()
+            .unwrap(),
+        5.0
+    );
+    let mut invalid = menu.clone();
+    invalid["recipe"] = recipe;
+    b.call("POST", "menus", "m", invalid, 404).await;
+    assert_eq!(
+        b.call("GET", "menus", "", Value::Null, 200).await["data"]["items"],
+        json!([])
+    );
+    b.call("POST", "menus", "m", menu, 200).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit_logs WHERE action='POST partners' AND profile_id='a'"
+        )
+        .fetch_one(&pool)
+        .await?,
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit_logs WHERE action='POST menus' AND profile_id='b'"
+        )
+        .fetch_one(&pool)
+        .await?,
+        1
+    );
+    sqlx::query("UPDATE users SET clerk_user_id='user_new' WHERE id='u'")
+        .execute(&pool)
+        .await?;
+    a.call("POST", "partners", "k", partner, 403).await;
+    tests::cleanup(admin, name, pool).await
+}

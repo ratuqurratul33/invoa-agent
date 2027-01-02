@@ -21,22 +21,46 @@ pub async fn authenticate(
         .map_err(|e| errors::security(id, e))
 }
 
+pub async fn resolve_profile(
+    State(state): State<AppState>,
+    Extension(id): Extension<Uuid>,
+    Extension(session): Extension<auth::Session>,
+    mut req: Request,
+    next: Next,
+) -> Result<Response, errors::Failure> {
+    use invoa_agent_security::store::{resolve_scope, StoreError};
+    let pool = state.pool.as_ref().ok_or_else(|| errors::pending(id))?;
+    let scope = resolve_scope(pool, &session)
+        .await
+        .map_err(|error| match error {
+            StoreError::Rejected(e) => errors::security(id, e),
+            StoreError::Database(e) => errors::database(id, e),
+        })?;
+    req.extensions_mut().insert(scope);
+    Ok(next.run(req).await)
+}
+
 pub async fn require_key(
     Extension(id): Extension<Uuid>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Result<Response, errors::Failure> {
     let mut keys = req.headers().get_all("idempotency-key").iter();
-    let key = keys.next().and_then(|v| v.to_str().ok()).map(str::trim);
-    if key.is_none_or(str::is_empty) || keys.next().is_some() {
+    let key = keys
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.contains(char::is_control))
+        .map(str::trim);
+    let Some(key) = key.filter(|k| !k.is_empty() && k.len() <= 256 && keys.next().is_none()) else {
         return Err(errors::failure(
             id,
             StatusCode::BAD_REQUEST,
             "VALIDATION_ERROR",
             "Idempotency-Key wajib dan harus tunggal.",
         ));
-    }
-    // Storage and transactional replay require a server-resolved profile.
+    };
+    let key = key.to_owned();
+    req.extensions_mut().insert(key);
     Ok(next.run(req).await)
 }
 
@@ -55,6 +79,7 @@ mod tests {
         for (keys, expected) in [
             (vec![], 400),
             (vec![" "], 400),
+            (vec!["ab\tcd"], 400),
             (vec!["a", "b"], 400),
             (vec!["a"], 204),
         ] {
