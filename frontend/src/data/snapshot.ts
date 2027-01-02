@@ -14,7 +14,10 @@ const source = z.preprocess(
   },
   z.enum(["MANUAL", "CSV", "OCR", "AI"]),
 );
-const profile = z.object({ id, name: id, ownerName: id, currency: z.literal("IDR") });
+const profile = z.object({ id, name: id, ownerName: id,
+  businessPhone: str.nullish().transform(v => v ?? undefined),
+  address: str.nullish().transform(v => v ?? undefined),
+  invoicePrefix: id.optional(), currency: z.literal("IDR") });
 const partner = z.object({
   id,
   name: id,
@@ -53,9 +56,11 @@ const ingredient = z.object({
   minimumBase: num,
   baseUnitPriceRp: num,
   latestPurchasePriceRp: num,
+  priceVersion: z.int().positive().optional(),
   active: bool,
 });
 const menu = z.object({
+  priceVersion: z.int().positive().optional(),
   id,
   name: id,
   batchPortions: num.positive(),
@@ -96,6 +101,10 @@ const invoice = z.object({
   status: invoiceStatus,
   isHistorical: bool,
   receiptId: id.optional(),
+  deliveredAt: id.optional(),
+  receiptNumber: id.optional(),
+  paidAt: id.optional(),
+  accountName: id.optional(),
   cashAccountId: id.optional(),
   createdAt: id,
 });
@@ -114,6 +123,7 @@ const expense = z.object({
   isHistorical: bool,
 });
 const campaign = z.object({
+  status: z.enum(["active", "inactive", "scheduled", "ended"]).optional(),
   id,
   name: id,
   menuId: id,
@@ -122,8 +132,32 @@ const campaign = z.object({
   endDate: id,
   active: bool,
 });
-const audit = z.object({ id, actor: str, source, action: str, detail: str, createdAt: id });
-const totals = z.object({ totalCashRp: rp, receivedRevenueRp: rp, totalExpensesRp: rp });
+const audit = z.object({ id, actor: str, source: z.union([z.literal("system").transform(() => "SYSTEM" as const),source]), action: str, detail: str, createdAt: id });
+export async function readAudit(api: Backend, signal: AbortSignal, page = 1) {
+  const schema = z.object({ items: z.array(audit), page: rp.positive(), totalPages: rp.nonnegative() });
+  return api.http.read("/api/v1/audit-logs?page=" + page, body => schema.parse(camel(data(body))), signal);
+}
+const totals = z.object({
+  totalCashRp: rp, receivedRevenueRp: rp, totalExpensesRp: rp,
+  startDate: id.optional(), endDate: id.optional(), updatedAt: id.optional(),
+  expenseCount: rp.optional(), netCashFlowRp: rp.optional(),
+  invoices: z.object({
+    draft: rp, paid: rp, cancelled: rp, unpaid: rp, overdue: rp, outstandingRp: rp,
+  }).optional(),
+  cashFlow: z.array(z.object({ date: id, cashInRp: rp, cashOutRp: rp })).length(7).optional(),
+});
+const alert = z.object({
+  kind: z.enum(["overdue","due_soon","out_of_stock","low_stock","price_changed","hpp_review"]),
+  label: id, refId: id,
+});
+export async function readCashReport(api: Backend, query: string, signal: AbortSignal) {
+  const schema = z.object({
+    cashInRp: rp, cashOutRp: rp, openingBalanceRp: rp, closingBalanceRp: rp,
+    items: z.array(movement.extend({ date: id })),
+  });
+  return api.http.read("/api/v1/reports/cash-flow?" + query,
+    body => schema.parse(camel(data(body))), signal);
+}
 const tax = z.object({ taxEnabled: bool, taxPct: num.min(0).max(100) });
 
 export function camel(value: unknown): unknown {
@@ -239,7 +273,13 @@ export async function readInvoiceSnapshot(api: Backend, signal: AbortSignal) {
   return rows;
 }
 
-export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: boolean) {
+export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: boolean, search = "") {
+  const query = new URLSearchParams(search);
+  const dates = new URLSearchParams();
+  for (const key of ["start_date", "end_date"]) {
+    const value = query.get(key);
+    if (value) dates.set(key, value);
+  }
   const read = <T>(path: string, schema: z.ZodType<T>) =>
     api.http.read("/api/v1/" + path, (body) => schema.parse(camel(data(body))), signal);
   const list = <T>(path: string, schema: z.ZodType<T>) =>
@@ -248,10 +288,11 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
       z.union([z.array(schema), z.object({ items: z.array(schema) }).transform((v) => v.items)]),
     );
   const session = await read("session", z.object({ profileId: id }));
-  const business = await read("profile", profile);
+  const business = await read(settings ? "settings" : "profile", profile);
   if (session.profileId !== business.id) throw Error("Profile mismatch");
   const [
     dashboard,
+    notifications,
     customers,
     suppliers,
     cashAccounts,
@@ -261,9 +302,10 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     invoices,
     expenses,
     taxes,
-    auditLogs,
+    auditPage,
   ] = await Promise.all([
-    read("dashboard/summary", totals),
+    read("dashboard/summary" + (dates.size ? "?" + dates : ""), totals),
+    list("notifications", alert),
     list("partners?role=customer", partner),
     list("partners?role=supplier", partner),
     list("cash-accounts", account),
@@ -273,7 +315,7 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     readInvoiceSnapshot(api, signal),
     list("expenses", expense),
     read("settings/tax", tax),
-    settings ? list("audit-logs", audit) : [],
+    settings ? readAudit(api, signal) : undefined,
   ]);
   const ledger = await Promise.all(
     cashAccounts.map((a) => list("cash-accounts/" + segment(a.id) + "/movements", movement)),
@@ -288,7 +330,7 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
   }
   return {
     profile: { ...business, ...taxes },
-    dashboard,
+    dashboard: { ...dashboard, notifications },
     partners: Array.from(partnersById.values()),
     cashAccounts,
     cashMovements: ledger.flat(),
@@ -297,19 +339,25 @@ export async function loadSnapshot(api: Backend, signal: AbortSignal, settings: 
     campaigns,
     invoices,
     expenses,
-    auditLogs,
-    receipts: [],
+    auditLogs: auditPage?.items ?? [],
+    auditPage,
+    receipts: invoices.flatMap(i => i.receiptId && i.receiptNumber && i.paidAt && i.cashAccountId && i.accountName ? [{
+      id:i.receiptId, number:i.receiptNumber, invoiceId:i.id, invoiceNumber:i.number,
+      customerName:i.customerName, accountId:i.cashAccountId, accountName:i.accountName,
+      amountRp:i.totalRp, paidAt:i.paidAt,
+    }] : []),
     priceHistory: [],
     stockMovements: [],
   };
 }
-const PARTNER_PAYLOAD_KEYS = ["name", "role", "phone", "address", "note"] as const;
+const PARTNER_PAYLOAD_KEYS = ["name", "role", "phone", "email", "address", "note"] as const;
 
 // Strip UI-only partner fields so strict backend deserialization accepts the payload.
 export function partnerPayload(input: {
   name?: string;
   role?: "customer" | "supplier" | "both";
   phone?: string;
+  email?: string;
   address?: string;
   note?: string;
 }): Record<string, unknown> {

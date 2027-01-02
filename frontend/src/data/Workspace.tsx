@@ -46,7 +46,9 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
   const [voaOpen, setVoaOpen] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
   const mounted = useRef(false);
-  const settings = useLocation().pathname === "/app/settings";
+  const { pathname, search } = useLocation();
+  const settings = pathname === "/app/settings";
+  const period = ["/app/dashboard", "/app/cash"].includes(pathname) ? search : "";
   const refresh = useCallback(async () => {
     if (!mounted.current) return;
     request.current?.abort();
@@ -54,7 +56,7 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
     request.current = controller;
     setError("");
     try {
-      const next = await loadSnapshot(api, controller.signal, settings);
+      const next = await loadSnapshot(api, controller.signal, settings, period);
       if (!controller.signal.aborted) setSnapshot(next);
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -62,7 +64,7 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         setError(e instanceof ApiFailure ? e.message : "Data usaha tidak dapat dimuat.");
       }
     }
-  }, [api, settings]);
+  }, [api, settings, period]);
   useEffect(() => {
     mounted.current = true;
     void refresh();
@@ -133,7 +135,7 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         voaOpen,
         setVoaOpen,
         uiMode: "normal",
-        remote: { api, refresh, busy, dashboard: s.dashboard },
+        remote: { api, refresh, busy, dashboard: s.dashboard, auditPage: s.auditPage, saveBusiness: fields => change("settings", fields, "patch") },
         recordExpense: (x) =>
           save(
             () =>
@@ -153,12 +155,19 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         createInvoice: (x) =>
           save(() =>
             api.write(
-              "invoices",
+              x.cashSaleAccountId ? "invoices/cash-sale" : x.issueNow ? "invoices" : "invoices/drafts",
               {
                 customer_id: x.customerId,
+                ...(x.cashSaleAccountId ? {
+                  cash_account_id: x.cashSaleAccountId,
+                  payment_method: paymentMethodForAccount(s.cashAccounts.find(a=>a.id===x.cashSaleAccountId)?.type),
+                } : {}),
                 due_at: new Date(x.dueDate + "T23:59:59+07:00").toISOString(),
                 items: x.lines.map((l) => ({
                   menu_id: l.menuId,
+                  price_version: l.priceVersion,
+                  discount_source: l.discountSource,
+                  campaign_id: l.discountSource === "campaign" ? l.campaignId : undefined,
                   quantity: l.qty,
                   unit_price_rp: l.unitPriceRp,
                   discount_rp:
@@ -183,7 +192,8 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
             ),
           ),
         cancelInvoice: (id) => save(() => api.write("invoices/" + segment(id) + "/cancel", {})),
-        issueInvoice: () => ({ ok: false, message: "Rute penerbitan belum tersedia." }),
+        issueInvoice: (id) => save(() => api.write("invoices/" + segment(id) + "/issue", {})),
+        deliverInvoice: (id) => change("invoices/" + segment(id) + "/deliver", {}),
         addPartner: async (x) => {
           const res = await save(() => api.write("partners", partnerPayload(x)));
           const id = res.result?.id ?? res.result?.partner_id;
@@ -214,11 +224,10 @@ export function ApiWorkspace({ api, logout }: { api: Backend; logout: () => void
         toggleCampaignActive: (id) => toggle("campaigns", id, s.campaigns),
         updateProfileTax: (enabled, pct) =>
           void change("settings/tax", { tax_enabled: enabled, tax_pct: pct }, "patch"),
-        approveNewBasePrice: (id, price, menu) =>
-          change("menus/" + segment(menu ?? "") + "/hpp-approval", {
-            ingredient_id: id,
-            base_unit_price_rp: price,
-          }),
+        approveNewBasePrice: async (id, _price, menu) => {
+          const version = s.ingredients.find((item) => item.id === id)?.priceVersion;
+          return (await save(() => api.approveBasePrice(menu, id, version))).ok;
+        },
         importHistoricalInvoices: () => {
           throw Error("Use server CSV confirmation");
         },

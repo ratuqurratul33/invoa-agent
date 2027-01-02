@@ -78,3 +78,54 @@ fn security_mapping_ignores_message() {
     );
     assert_eq!(internal.1 .0["message"], "Permintaan gagal diproses.");
 }
+
+pub fn database(id: uuid::Uuid, e: sqlx::Error) -> Failure {
+    let code = e.as_database_error().and_then(|e| e.code());
+    tracing::warn!(request_id=%id,sqlstate=code.as_deref().unwrap_or("unknown"),"Database operation failed");
+    match code.as_deref() {
+        Some("P0409") => failure(
+            id,
+            StatusCode::CONFLICT,
+            "DUPLICATE_REQUEST",
+            "Kunci sudah dipakai untuk permintaan berbeda.",
+        ),
+        Some("23505")
+            if e.as_database_error().and_then(|e| e.constraint())
+                == Some("uq_purchases_profile_supplier_receipt_norm") =>
+        {
+            failure(
+                id,
+                StatusCode::CONFLICT,
+                "DUPLICATE_RECEIPT",
+                "Nomor bon sudah digunakan untuk supplier ini.",
+            )
+        }
+        Some("23505") => failure(
+            id,
+            StatusCode::CONFLICT,
+            "VALIDATION_ERROR",
+            "Nama atau identitas data sudah digunakan.",
+        ),
+        Some("23503") => failure(id, StatusCode::CONFLICT, "IN_USE", "Data masih digunakan."),
+        Some("23514" | "22003" | "22P05" | "22P02" | "22007" | "22008") => failure(
+            id,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Nilai di luar batas atau format tidak valid.",
+        ),
+        _ => match e {
+            sqlx::Error::RowNotFound => failure(
+                id,
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+                "Data tidak ditemukan.",
+            ),
+            _ => failure(
+                id,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "DATA_UNAVAILABLE",
+                "Data belum tersedia.",
+            ),
+        },
+    }
+}

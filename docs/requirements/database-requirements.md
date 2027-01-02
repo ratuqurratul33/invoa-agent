@@ -45,7 +45,7 @@ Di frontend, label `Mitra` tidak menggantikan `Supplier`. Invoice memakai `custo
 - Data yang sudah dipakai transaksi tidak dihapus permanen; gunakan status nonaktif.
 - Nilai uang disimpan sebagai integer rupiah atau tipe numeric yang konsisten.
 - Kuantitas dan satuan wajib konsisten dengan bahan/menu.
-- Invoice lunas memiliki satu atau lebih referensi pembayaran sesuai aturan bisnis, tetapi pembayaran penuh tidak boleh diproses dua kali.
+- Invoice operasional lunas memiliki satu pembayaran penuh. Pembayaran ganda ditolak.
 - `cash_movements` memiliki unique reference untuk mencegah mutasi ganda.
 - Versi HPP disimpan terpisah dari harga beli aktual.
 - Audit log mencatat actor, source (`MANUAL`, `CSV`, `OCR`, `AI`), action, before, after, dan timestamp.
@@ -68,3 +68,6 @@ Dataset “Kedai Demo” dari design system hanya digunakan sebagai contoh tampi
 - Audit constraint dan replay yang ada sebelum merancang satu tabel idempotensi bersama. Pastikan keunikan `(profile_id, operasi, idempotency_key)`, fingerprint target dan payload, serta hasil replay tersimpan konsisten dengan transaksi bisnis.
 - Verifikasi dukungan versi harga bahan/menu, bukti penyerahan untuk pembatalan, dan konversi presisi sesuai [API](api-requirements.md). Perubahan harga dasar berlaku per bahan dalam satu usaha. Pertahankan nilai historis invoice.
 
+## Invoice dan kwitansi v1
+
+Maksimal satu pembayaran penuh per invoice dan satu kwitansi per pembayaran. Gunakan delivered_at, snapshot item, versi harga, dan nomor unik per profil. Koordinasikan perubahan schema dengan Raka sebelum migration. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).

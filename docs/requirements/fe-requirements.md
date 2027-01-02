@@ -49,3 +49,6 @@ npm run dev
 
 Tampilkan aksi berbeda untuk draft, penerbitan dan penjualan tunai sesuai [API](api-requirements.md). Sembunyikan pembatalan untuk invoice lunas. Tampilkan dampak harga dasar pada semua menu terkait sebelum persetujuan. Pisahkan tombol Setujui Dasar Baru dan Setujui Harga Jual Baru. Tampilkan angka dari backend tanpa pembulatan ulang. Sediakan tambah, edit dan nonaktifkan menu serta edit resep.
 
+## Invoice dan kwitansi v1
+
+Bedakan Simpan Draft, Terbitkan, Tandai Diserahkan dan Transaksi Langsung Lunas. Jangan kirim draft ke endpoint penerbitan. Tampilkan harga terbaru untuk dikonfirmasi jika STALE_DATA. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).

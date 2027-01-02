@@ -8,7 +8,7 @@ Disusun oleh **Rizkia (`luminariadev`)** untuk diintegrasikan oleh **Ratu** ke b
 - `Extension<Session>` hanya membuktikan identitas Clerk (`sub`). Backend mencari `users.clerk_user_id = sub`, lalu membentuk `auth::ProfileScope` dari ID hasil query. `profile_id` **tidak pernah** diambil dari `sub`, klaim token, payload JSON, atau query parameter klien. Akun tanpa profil ditolak.
 - Setiap query dan mutasi (`Mitra`, `invoice`, `pembayaran`, `pembelian`, `draft`) wajib memanggil `scope.ensure_profile(resource_profile_id)` / filter `WHERE profile_id = $1`.
 - Kode di dokumen ini adalah kode internal modul. Backend mengirim kode kontrak v1 melalui `ErrorCode::v1_code()`.
-- Akses tanpa sesi → `401 UNAUTHENTICATED` (`AUTH_INVALID`). Token sah yang melewati `exp` → `401 AUTH_EXPIRED`. Akses lintas profil → `403 FORBIDDEN_PROFILE` (`FORBIDDEN`).
+- Akses tanpa sesi → `401 UNAUTHENTICATED` (`AUTH_INVALID`). Token sah yang melewati `exp` → `401 AUTH_EXPIRED`. Untuk master data, ID yang tidak ditemukan dalam profil aktif selalu menghasilkan `404 NOT_FOUND`, termasuk ID kedai lain, agar kepemilikan data tidak terungkap. Penolakan akses profil → `403 FORBIDDEN_PROFILE` (`FORBIDDEN`).
 
 ## 2. Validasi Input & Pencegahan Penyalahgunaan
 - Tolak karakter kontrol dan karakter Unicode BiDi override (`U+202A..202E`, `U+2066..2069`, zero-width) untuk mencegah manipulasi tampilan nominal.

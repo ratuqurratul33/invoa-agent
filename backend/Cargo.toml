@@ -4,18 +4,30 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-invoa-agent-security = { path = "../modules/agent-security/rust" }
-axum = "0.8"
+invoa-hpp-calculator = { path = "../modules/hpp-calculator" }
+invoa-agent-security = { path = "../modules/agent-security/rust", features = ["postgres"] }
+axum = { version = "0.8", features = ["multipart"] }
+invoa-ocr-csv = { path = "../modules/ocr-csv", features = ["postgres"] }
+postgres = { version = "0.19", features = ["with-serde_json-1"] }
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg","png","webp"] }
+sha2 = "0.10"
+url = "2"
 dotenvy = "0.15"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["cors"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json"] }
 uuid = { version = "1", features = ["v4"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+pdf-writer = "0.14"
+time = { version = "0.3", features = ["parsing", "formatting"] }
 
 [dev-dependencies]
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+rand = "0.10"
+rsa = "0.10"
 tower = { version = "0.5", features = ["util"] }
-

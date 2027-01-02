@@ -213,6 +213,8 @@ interface AppContextValue {
   remote?: {
     api: import("./backend").Backend;
     dashboard: import("./snapshot").Snapshot["dashboard"];
+    auditPage?: import("./snapshot").Snapshot["auditPage"];
+    saveBusiness: (fields: Record<string, unknown>) => Promise<boolean>;
     refresh: () => Promise<void>;
     busy: boolean;
   };
@@ -256,6 +258,7 @@ interface AppContextValue {
   togglePartnerActive: (id: string) => MaybeAsync<void | boolean>;
 
   createInvoice: (input: CreateInvoiceInput) => MaybeAsync<{ ok: boolean; message: string; invoice?: Invoice }>;
+  deliverInvoice?: (invoiceId:string) => Promise<boolean>;
   issueInvoice: (invoiceId: string) => MaybeAsync<{ ok: boolean; message: string }>;
   payInvoice: (invoiceId: string, accountId: string) => MaybeAsync<{ ok: boolean; message: string; receipt?: Receipt }>;
   cancelInvoice: (invoiceId: string) => MaybeAsync<{ ok: boolean; message: string }>;
@@ -285,7 +288,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const initial = useMemo(() => createInitialState(), []);
   const [authenticated, setAuthenticated] = useState(false);
   const [activeEmail, setActiveEmail] = useState("");
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try { return localStorage.getItem("invoa.theme") === "light" ? "light" : "dark"; }
+    catch { return "dark"; }
+  });
   const [uiMode, setUiMode] = useState<UiMode>("normal");
   const [voaOpen, setVoaOpen] = useState(false);
 
@@ -306,6 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
+    try { localStorage.setItem("invoa.theme", theme); } catch { /* Private browsing */ }
     if (theme === "dark") root.classList.add("dark");
     else root.classList.remove("dark");
   }, [theme]);

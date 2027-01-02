@@ -47,16 +47,24 @@ function plan(value: unknown): DraftPlan {
 }
 export function agent(api: Backend) {
   const root = "/api/agent/drafts";
+  // Keep only the last unresolved panel operation. Never persist prompts in storage.
+  let pending: { signature: string; key: string } | undefined;
   async function send<T>(
     path: string,
     body: Record<string, unknown>,
     decode: (value: unknown) => T,
-    key: string,
+    fixedKey?: string,
   ) {
+    const signature = JSON.stringify([path, body]);
+    const key = fixedKey ?? (pending?.signature === signature ? pending.key : crypto.randomUUID());
+    pending = { signature, key };
     try {
-      return await api.http.post(root + path, body, (b) => decode(unwrap(b)), key);
+      const result = await api.http.post(root + path, body, (b) => decode(unwrap(b)), key);
+      if (pending?.key === key) pending = undefined;
+      return result;
     } catch (error) {
       const code = error instanceof ApiFailure ? error.code : "INTERNAL_ERROR";
+      if (pending?.key === key && !["TIMEOUT", "NETWORK", "INVALID_RESPONSE", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE"].includes(code)) pending = undefined;
       throw {
         envelope: { code, recoverable: !["UNAUTHENTICATED", "FORBIDDEN_PROFILE"].includes(code) },
       };
@@ -72,14 +80,12 @@ export function agent(api: Backend) {
             return value as AgentDraftResponse;
           return { kind: "draft", draft: plan(value) };
         },
-        crypto.randomUUID(),
       ),
     reviseDraft: (id: string, version: number, patch: Record<string, unknown>) =>
       send(
         "/" + segment(id) + "/revise",
         { expected_version: version, patch },
         plan,
-        crypto.randomUUID(),
       ),
     approveDraft: (d: DraftPlan) =>
       send(

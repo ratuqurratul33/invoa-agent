@@ -52,3 +52,20 @@ Implementasi frontend mengikuti token dari `MOBILE-DESIGN-SYSTEM-AND-PROMPTS-INV
 - Pisahkan simpan draft dari terbit langsung. Jangan mengirim aksi simpan draft ke POST penerbitan. Hubungkan penerbitan draft, cash-sale dan penambahan menu ke [matrix](endpoint-matrix.md). Form tambah menu saat ini memakai store lokal. Pastikan ID menu dan versi bahan/menu sampai ke aksi approval yang sesuai.
 - Gunakan satu UUID per aksi mutasi, simpan bersama payload sampai hasil pasti dan gunakan ulang saat retry. Muat ulang saldo, stok dan invoice setelah sukses.
 
+## Invoice dan kwitansi v1
+
+Kirim issueNow=false ke POST /invoices/drafts, langsung lunas ke POST /invoices/cash-sale dan terbit langsung ke POST /invoices. Kirim price_version serta sumber diskon. Gunakan ID kwitansi untuk PDF. Unduh PDF dengan Bearer JWT tanpa token di URL. Lihat [aturan invoice v1](api-requirements.md#aturan-invoice-v1).
+
+## Integrasi campaign dan pengaturan
+
+- Gunakan [kontrak campaign, pengaturan dan audit](api-requirements.md#campaign-pengaturan-dan-audit-v1). Invoice dan simulasi HPP memilih satu campaign sesuai tanggal WIB. Jika hasil ambigu, jangan pilih otomatis. Form tetap terbuka saat backend menolak promo.
+- Tema terang/gelap tersimpan di browser melalui invoa.theme. Jika penyimpanan browser dibatasi, tema berlaku selama sesi React. Tema tidak dikirim ke API.
+- Simpan pengaturan usaha dan pajak melalui satu PATCH settings. Di mode API, kolom pemilik, kota, NPWP dan rekening yang belum memiliki kontrak tulis dinonaktifkan. Mode demo tetap terpisah.
+- Audit dimuat saat membuka pengaturan. Pencarian teks, filter sumber dan unduhan CSV mengikuti halaman aktif. Filter action dan rentang tanggal tersedia pada API. Sumber system ditampilkan sebagai SYSTEM.
+- Raka memeriksa relasi campaign_items, harga satuan, periode WIB dan nilai pajak tersimpan. Kia memeriksa akses pemilik, informasi yang dikembalikan audit, replay dan konflik bersamaan. Salma memeriksa status campaign pada HPP dan invoice serta pemuatan ulang pengaturan.
+
+## Review impor di React
+
+Gunakan [kontrak impor](api-requirements.md#impor-csv-dan-ocr-v1). Pada mode API, perubahan kolom, sel atau pilihan dampak saldo menonaktifkan tombol konfirmasi sampai server menghitung ulang preview. Tampilkan jumlah baris yang dilewati. Batalkan preview sebelum mengganti berkas.
+
+Bon dikoreksi melalui draft OCR berversi. Pengguna harus mengonfirmasi versi yang ditinjau. Jangan mengirim hasil OCR melalui endpoint pembelian manual. Jika pembaca tidak tersedia, pengguna tetap dapat memasukkan pembelian secara terpisah. Menutup dialog tanpa pembatalan yang berhasil meninggalkan preview sampai kedaluwarsa.

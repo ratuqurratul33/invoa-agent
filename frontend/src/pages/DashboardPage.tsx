@@ -30,7 +30,15 @@ export function DashboardPage() {
   const [hideBalance, setHideBalance] = useState(false);
 
   const totalCash = remote?.dashboard.totalCashRp ?? cashAccounts.reduce((s, a) => s + a.balanceRp, 0);
-  // Revenue counts ONLY non-historical paid invoices (BR-15 & SRS)
+  // API counts actual payments, including new settlements on imported unpaid invoices.
+  const stats = remote?.dashboard.invoices;
+  const period = remote?.dashboard.startDate && remote.dashboard.endDate
+    ? formatDateId(remote.dashboard.startDate) + " – " + formatDateId(remote.dashboard.endDate)
+    : "";
+  const alerts = remote?.dashboard.notifications;
+  const hpp = alerts?.filter(a => a.kind === "hpp_review") ?? [];
+  const attention = invoices.filter(i => i.status === "unpaid" &&
+    (!alerts || alerts.some(a => a.refId === i.id && ["overdue","due_soon"].includes(a.kind))));
   const receivedRevenue = remote?.dashboard.receivedRevenueRp ?? invoices
     .filter((i) => i.status === "paid" && !i.isHistorical)
     .reduce((s, i) => s + i.totalRp, 0);
@@ -40,12 +48,16 @@ export function DashboardPage() {
   const draftInvoices = invoices.filter((i) => i.status === "draft");
   const cancelledInvoices = invoices.filter((i) => i.status === "cancelled");
   const priceMismatchItems = ingredients.filter(
-    (i) => i.latestPurchasePriceRp !== i.baseUnitPriceRp,
+    (i) => alerts ? alerts.some(a => a.kind === "price_changed" && a.refId === i.id) : i.latestPurchasePriceRp !== i.baseUnitPriceRp,
   );
-  const lowStockItems = ingredients.filter((i) => i.stockBase <= i.minimumBase);
+  const lowStockItems = ingredients.filter((i) => alerts ? alerts.some(a => ["low_stock","out_of_stock"].includes(a.kind) && a.refId === i.id) : i.stockBase <= i.minimumBase);
+  const attentionCount = attention.length + priceMismatchItems.length + lowStockItems.length + hpp.length;
 
   // Build last 7 days cash flow buckets (Kas Masuk vs Kas Keluar)
-  const last7Days = Array.from({ length: 7 }, (_, idx) => {
+  const last7Days = remote?.dashboard.cashFlow?.map(day => ({
+    iso: day.date, cashIn: day.cashInRp, cashOut: day.cashOutRp,
+    label: new Date(day.date + "T00:00:00+07:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" }),
+  })) ?? Array.from({ length: 7 }, (_, idx) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - idx));
     const iso = d.toISOString().slice(0, 10);
@@ -63,12 +75,12 @@ export function DashboardPage() {
 
   // Donut chart segments for invoice status
   const invoiceSegments = [
-    { label: "Lunas", count: paidInvoices.length, color: "#10B981", dot: "bg-emerald-500" },
-    { label: "Belum Dibayar", count: unpaidInvoices.length, color: "#F59E0B", dot: "bg-amber-400" },
-    { label: "Draf", count: draftInvoices.length, color: "#2B46F5", dot: "bg-[#2B46F5]" },
-    { label: "Batal", count: cancelledInvoices.length, color: "#94A3B8", dot: "bg-slate-400" },
+    { label: "Lunas", count: stats?.paid ?? paidInvoices.length, color: "#10B981", dot: "bg-emerald-500" },
+    { label: "Belum Dibayar", count: stats?.unpaid ?? unpaidInvoices.length, color: "#F59E0B", dot: "bg-amber-400" },
+    { label: "Draf", count: stats?.draft ?? draftInvoices.length, color: "#2B46F5", dot: "bg-[#2B46F5]" },
+    { label: "Batal", count: stats?.cancelled ?? cancelledInvoices.length, color: "#94A3B8", dot: "bg-slate-400" },
   ];
-  const totalInvoices = invoices.length;
+  const totalInvoices = invoiceSegments.reduce((sum, s) => sum + s.count, 0);
   const donutRadius = 46;
   const donutCircumference = 2 * Math.PI * donutRadius;
   let donutOffset = 0;
@@ -104,21 +116,21 @@ export function DashboardPage() {
           <StatCard
             label="Pemasukan Diterima"
             value={hideBalance ? "Rp •••••••" : formatRupiah(receivedRevenue)}
-            sublabel="Hanya dari invoice Lunas (non-historis)"
+            sublabel={remote ? period : "Hanya dari invoice Lunas (non-historis)"}
             icon={<TrendingUp className="h-5 w-5" />}
             accent="green"
           />
           <StatCard
             label="Pengeluaran"
             value={hideBalance ? "Rp •••••••" : formatRupiah(totalExpenses)}
-            sublabel={`${expenses.length} transaksi dicatat`}
+            sublabel={`${remote?.dashboard.expenseCount ?? expenses.length} transaksi${remote ? " • " + period : " dicatat"}`}
             icon={<TrendingDown className="h-5 w-5" />}
             accent="red"
           />
           <StatCard
             label="Invoice Belum Dibayar"
-            value={`${unpaidInvoices.length} invoice`}
-            sublabel={`Nilai: ${formatRupiah(unpaidInvoices.reduce((s, i) => s + i.totalRp, 0))}`}
+            value={`${stats?.unpaid ?? unpaidInvoices.length} invoice`}
+            sublabel={`Nilai: ${formatRupiah(stats?.outstandingRp ?? unpaidInvoices.reduce((s, i) => s + i.totalRp, 0))}`}
             icon={<FileClock className="h-5 w-5" />}
             accent="gold"
           />
@@ -288,8 +300,8 @@ export function DashboardPage() {
           <section className="invoa-card p-5 lg:col-span-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
               <h2 className="text-base font-extrabold">Perlu Perhatian</h2>
-              <Badge tone={priceMismatchItems.length + unpaidInvoices.length + lowStockItems.length > 0 ? "gold" : "green"}>
-                {priceMismatchItems.length + unpaidInvoices.length + lowStockItems.length} item
+              <Badge tone={attentionCount > 0 ? "gold" : "green"}>
+                {attentionCount} item
               </Badge>
             </div>
 
@@ -311,7 +323,12 @@ export function DashboardPage() {
                 </Link>
               ))}
 
-              {unpaidInvoices.map((inv) => (
+              {hpp.map(item => (
+                <Link key={"hpp-" + item.refId} to="/app/menus" className="flex items-center gap-3 rounded-xl border border-goldSpark/35 bg-goldSpark/10 p-3 text-xs">
+                  <AlertTriangle className="h-4 w-4" /> Tinjau HPP {item.label}
+                </Link>
+              ))}
+              {attention.map((inv) => (
                 <Link
                   key={inv.id}
                   to="/app/invoices"
@@ -321,7 +338,7 @@ export function DashboardPage() {
                   <div>
                     <p className="font-bold">{inv.number} — {inv.customerName}</p>
                     <p className="mt-0.5 text-[var(--invoa-muted)]">
-                      Belum Dibayar • {formatRupiah(inv.totalRp)} • Jatuh tempo {formatDateId(inv.dueDate)}
+                      {alerts?.some(a => a.kind === "overdue" && a.refId === inv.id) ? "Lewat jatuh tempo" : "Belum Dibayar"} • {formatRupiah(inv.totalRp)} • Jatuh tempo {formatDateId(inv.dueDate)}
                     </p>
                   </div>
                 </Link>
@@ -335,7 +352,7 @@ export function DashboardPage() {
                 >
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <div>
-                    <p className="font-bold">Stok menipis: {ing.name}</p>
+                    <p className="font-bold">{ing.stockBase <= 0 ? "Stok habis" : "Stok menipis"}: {ing.name}</p>
                     <p className="mt-0.5 text-[var(--invoa-muted)]">
                       Sisa {ing.stockBase} {ing.baseUnit} (batas aman {ing.minimumBase} {ing.baseUnit}).
                     </p>
@@ -343,7 +360,7 @@ export function DashboardPage() {
                 </Link>
               ))}
 
-              {priceMismatchItems.length === 0 && unpaidInvoices.length === 0 && lowStockItems.length === 0 && (
+              {attentionCount === 0 && (
                 <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   Semua indikator aman! Tidak ada alert harga bahan, invoice jatuh tempo, atau stok menipis.
                 </p>
@@ -370,7 +387,7 @@ export function DashboardPage() {
               </div>
             ) : (
             <div className="divide-y divide-[var(--invoa-border)]">
-              {cashMovements.slice(0, 6).map((m) => (
+              {[...cashMovements].sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 6).map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div

@@ -1,4 +1,4 @@
-import {confirmCsv,previewCsv} from "../data/imports";
+import {confirmCsv,previewCsv,reviseCsv,cancelCsv} from "../data/imports";
 import { useState } from "react";
 import { AlertCircle, CheckCircle2, Copy, FileSpreadsheet, Sparkles, Upload } from "lucide-react";
 import { buildCsvPreview, parseRupiahCell, type CsvPreviewResult } from "../integrations/agent-security/lib/csvMapper";
@@ -52,6 +52,38 @@ export function CsvImportModal({
 
   const [batch,setBatch]=useState<Awaited<ReturnType<typeof previewCsv>>>();
   const meta = DATASET_META[dataset];
+  const [cash, setCash] = useState(() => cashAccounts.find(a=>a.active)?.id ?? "");
+  const [mapping, setMapping] = useState<Record<string,number|null>>({});
+  const [edits, setEdits] = useState<Record<number,Record<string,string>>>({});
+  const [mode, setMode] = useState("historical");
+  const dirty = Object.keys(mapping).length > 0 || Object.keys(edits).length > 0 ||
+    (!!batch && mode !== batch.expenseMode);
+  function clearPatch() { setMapping({}); setEdits({}); setMode("historical"); }
+  function discard() {
+    clearPatch(); setBatch(undefined); setPreview(null); setError(""); setRawName(""); onClose();
+  }
+  async function cancel() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (remote && batch) await cancelCsv(remote.api,batch);
+      discard();
+    } catch(e) { setError(e instanceof Error ? e.message : "Gagal membatalkan."); }
+    finally { setBusy(false); }
+  }
+  async function revise() {
+    if (!remote || !batch || busy) return;
+    setBusy(true); setError("");
+    try {
+      const next = await reviseCsv(remote.api,batch,profile.id,{
+        ...(Object.keys(mapping).length ? {mapping} : {}),
+        ...(dataset==="expense" ? {expense_mode: mode} : {}),
+        row_edits: edits,
+      });
+      clearPatch(); setMode(next.expenseMode); setBatch(next); setPreview(next);
+    } catch(e) { setError(e instanceof Error ? e.message : "Gagal memeriksa koreksi."); }
+    finally { setBusy(false); }
+  }
 
   async function processText(text: string, sourceLabel: string) {
     setBusy(true);
@@ -84,7 +116,7 @@ export function CsvImportModal({
     try{
       if(file.size>1048576||!file.name.toLowerCase().endsWith(".csv"))throw Error("Pilih berkas CSV hingga 1 MiB.");
       if(remote){
-        const result=await previewCsv(remote.api,file,dataset,profile.id);
+        const result=await previewCsv(remote.api,file,dataset,profile.id,dataset==="expense" ? cash : undefined);
         setBatch(result);setPreview(result);setRawName(file.name);
       }else await processText(await file.text(), file.name);
     }catch(e){setError(e instanceof Error?e.message:"Berkas gagal dibaca.")}
@@ -95,11 +127,11 @@ export function CsvImportModal({
   async function handleConfirm() {
     if(busy)return;
     if(remote){
-      if(!batch||!batch.summary.valid)return;
+      if(!batch||!batch.summary.valid||dirty)return;
       setBusy(true);setError("");
       try{
         await confirmCsv(remote.api,batch);
-        setBatch(undefined);setPreview(null);setRawName("");onClose();
+        clearPatch();setBatch(undefined);setPreview(null);setRawName("");onClose();
         notify("success","Impor dikonfirmasi.");
         await remote.refresh();
       }catch(e){setError(e instanceof Error?e.message:"Periksa status impor.")}
@@ -174,13 +206,7 @@ export function CsvImportModal({
   return (
     <Modal
       open={open}
-      onClose={() => {
-        if(busy)return;
-        setBatch(undefined);
-        setPreview(null);
-        setError("");
-        onClose();
-      }}
+      onClose={() => void cancel()}
       title={`Impor CSV — ${meta.label}`}
       subtitle={remote?"Tinjau hasil pemeriksaan server sebelum menyimpan.":"Pratinjau data demo"}
       maxWidth="max-w-3xl"
@@ -197,6 +223,11 @@ export function CsvImportModal({
           {batch?.impact.notes.map((n,i)=><p key={i}>{n}</p>)}
         </div>
 
+        {remote && dataset==="expense" && <label className="block text-sm">Kas jika kolom Kas kosong
+          <select className="invoa-input" disabled={!!batch || busy} value={cash} onChange={e=>setCash(e.target.value)}>
+            {cashAccounts.filter(a=>a.active).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>}
         <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[var(--invoa-border)] bg-[var(--invoa-surface-alt)] p-5 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-cobalt/15 text-skyGlow">
@@ -215,7 +246,7 @@ export function CsvImportModal({
             <label className="invoa-btn invoa-btn-primary cursor-pointer">
               <Upload className="h-4 w-4" />
               Upload CSV
-              <input type="file" disabled={busy} accept=".csv,text/csv" className="hidden" onChange={handleFileChange} />
+              <input type="file" disabled={busy || !!batch} accept=".csv,text/csv" className="hidden" onChange={handleFileChange} />
             </label>
           </div>
         </div>
@@ -224,6 +255,7 @@ export function CsvImportModal({
           <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{error}</span>
+            {batch && <button type="button" disabled={busy} onClick={discard}>Tutup tanpa membatalkan di server</button>}
           </div>
         )}
 
@@ -242,11 +274,30 @@ export function CsvImportModal({
                 </Badge>
               </div>
               <Badge tone="sky">
-                Mapping: {preview.mappingSource === "ai" ? "AI Mapper" : "Local Fallback"}
+                Mapping: {batch?.manual ? "Manual" : preview.mappingSource === "ai" ? "AI Mapper" : "Local Fallback"}
               </Badge>
             </div>
 
-            {dataset === "expense" && cashByAccount.length > 0 && (
+            {batch && <fieldset disabled={busy} className="space-y-2 text-sm">
+              {dataset==="expense" && <label className="block">Dampak pengeluaran
+                <select className="invoa-input" value={mode} onChange={e=>setMode(e.target.value)}>
+                  <option value="historical">Riwayat · saldo tetap</option>
+                  <option value="current_transaction">Transaksi baru · kurangi saldo</option>
+                </select>
+              </label>}
+              <details><summary>Koreksi pemetaan kolom</summary>
+                {Object.keys(batch.mapping).map(k=><label className="block" key={k}>{k}
+                  <select className="invoa-input" value={k in mapping ? mapping[k] ?? -1 : batch.mapping[k]}
+                    onChange={e=>setMapping({...mapping,[k]:e.target.value==="-1"?null:Number(e.target.value)})}>
+                    <option value={-1}>Tidak dipetakan</option>
+                    {batch.headers.map((h,i)=><option key={i} value={i}>{h}</option>)}
+                  </select>
+                </label>)}
+              </details>
+              {dirty && <button className="invoa-btn invoa-btn-primary" type="button" onClick={revise}>Periksa ulang perubahan</button>}
+              <p>{dirty ? "Ringkasan sebelumnya. Periksa ulang sebelum konfirmasi." : (batch.summary.error+batch.summary.duplicate)+" baris gagal atau duplikat akan dilewati."}</p>
+            </fieldset>}
+            {!dirty && dataset === "expense" && cashByAccount.length > 0 && (
               <div className="invoa-card-alt p-3">
                 <p className="mb-2 text-xs font-bold">Pratinjau Dampak Saldo per Rekening (impact.cash_by_account)</p>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -296,7 +347,9 @@ export function CsvImportModal({
                       </td>
                       {Object.keys(preview.mapping).map((col) => (
                         <td key={col} className="px-3 py-2 whitespace-nowrap">
-                          {row.values[col] || <span className="text-[var(--invoa-muted)]">—</span>}
+                          {batch ? <input className="invoa-input min-w-32" disabled={busy} aria-label={col+" baris "+row.rowIndex}
+                            value={edits[row.rowIndex]?.[col] ?? row.values[col] ?? ""}
+                            onChange={e=>setEdits({...edits,[row.rowIndex]:{...edits[row.rowIndex],[col]:e.target.value}})} /> : row.values[col] || <span className="text-[var(--invoa-muted)]">—</span>}
                         </td>
                       ))}
                       <td className="px-3 py-2 text-[var(--invoa-muted)]">
@@ -312,19 +365,14 @@ export function CsvImportModal({
               <button
                 type="button"
                 className="invoa-btn invoa-btn-secondary"
-                onClick={() => {
-                  if(busy)return;
-                  setBatch(undefined);
-                  setPreview(null);
-                  onClose();
-                }}
+                onClick={() => void cancel()}
               >
                 Batal (0 Mutasi)
               </button>
               <button
                 type="button"
                 className="invoa-btn invoa-btn-primary"
-                disabled={busy || preview.summary.valid === 0 || (!remote && (dataset==="expense" || dataset==="recipe"))}
+                disabled={busy || dirty || preview.summary.valid === 0 || (!remote && (dataset==="expense" || dataset==="recipe"))}
                 onClick={handleConfirm}
               >
                 {!remote && (dataset==="expense"||dataset==="recipe")?"Demo hanya menampilkan pratinjau":"Konfirmasi impor ("+preview.summary.valid+" baris valid)"}

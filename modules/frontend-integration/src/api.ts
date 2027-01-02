@@ -10,6 +10,10 @@ export type ApiConfig = {
 
 const messages = {
   ...sharedMessages,
+  DUPLICATE_RECEIPT: "Nomor bon sudah digunakan untuk supplier ini. Periksa daftar pembelian.",
+  OCR_UNAVAILABLE: "Pembaca bon belum tersedia. Gunakan input manual.",
+  NEEDS_CORRECTION: "Periksa kembali data dan akun kas yang dipilih.",
+  CAMPAIGN_OVERLAP: "Periode campaign untuk menu ini bertabrakan. Pilih tanggal lain atau nonaktifkan promo sebelumnya.",
   UNAUTHENTICATED: "Sesi berakhir. Silakan masuk kembali.",
   INSUFFICIENT_BALANCE: "Saldo kas tidak cukup.",
   AMBIGUOUS_ENTITY: "Data ambigu. Pilih item yang lebih spesifik.",
@@ -150,7 +154,14 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30
       const body = JSON.stringify({ expected_version: ref.version });
       return json(path, { method: "POST", body }, decode, `${ref.id}:v${ref.version}`);
     },
-    async pdf(path: string, signal?: AbortSignal) {
+    async csv(path: string, signal?: AbortSignal) {
+      return request(path, { method: "GET", signal }, async (response) => {
+        const blob = await response.blob();
+        if (blob.type.split(";")[0] !== "text/csv") throw new ApiFailure("INVALID_RESPONSE");
+        return blob;
+      });
+    },
+    async pdf(path: string, signal?: AbortSignal, filename?: (name: string) => void) {
       return request(path, { method: "GET", signal }, async (response) => {
         const blob = await response.blob();
         if (
@@ -159,6 +170,8 @@ export function createApi({ baseUrl, getToken, fetchImpl = fetch, timeoutMs = 30
         ) {
           throw new ApiFailure("INVALID_RESPONSE");
         }
+        const name = response.headers.get("Content-Disposition")?.match(/filename="([A-Za-z0-9_ -]+\.pdf)"/i)?.[1];
+        if (name) filename?.(name);
         return blob;
       });
     },
