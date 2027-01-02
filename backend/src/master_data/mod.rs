@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod http_tests;
-mod input;
+pub(crate) mod input;
 pub(crate) mod inventory;
 mod sql;
 mod write;
@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use invoa_agent_security::auth::ProfileScope as ResolvedProfile;
 
-fn success(id: Uuid, data: Value) -> Json<Value> {
+pub(crate) fn success(id: Uuid, data: Value) -> Json<Value> {
     Json(json!({"success":true,"data":data,"message":"Berhasil.","request_id":id.to_string()}))
 }
 
@@ -80,10 +80,18 @@ pub fn router() -> Router<AppState> {
         routes = routes.route(path, get(list).layer(Extension(catalog)));
     }
     routes
+        .merge(crate::invoices::reads())
         .route("/api/v1/menus/{id}", get(inventory::detail))
         .route("/api/v1/ingredients/{id}/price-history", get(history))
         .merge(
             Router::new()
+                .route("/api/v1/invoices", post(write::handle))
+                .route("/api/v1/invoices/drafts", post(write::handle))
+                .route("/api/v1/invoices/cash-sale", post(write::handle))
+                .route("/api/v1/invoices/{id}/issue", post(write::handle))
+                .route("/api/v1/invoices/{id}/deliver", post(write::handle))
+                .route("/api/v1/invoices/{id}/cancel", post(write::handle))
+                .route("/api/v1/invoices/{id}/payment", post(write::handle))
                 .route("/api/v1/purchases", post(write::handle))
                 .route("/api/v1/menus/{id}/hpp-approval", post(write::handle))
                 .route("/api/v1/profile", patch(write::handle))

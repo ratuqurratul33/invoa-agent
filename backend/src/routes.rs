@@ -31,7 +31,7 @@ pub fn router(origins: Vec<HeaderValue>, state: AppState) -> Router {
             header::CONTENT_TYPE,
             HeaderName::from_static("idempotency-key"),
         ])
-        .expose_headers([HeaderName::from_static("x-request-id")]);
+        .expose_headers([HeaderName::from_static("x-request-id"),header::CONTENT_DISPOSITION]);
     Router::new()
         .route("/health", get(crate::handlers::health))
         .merge(protected)

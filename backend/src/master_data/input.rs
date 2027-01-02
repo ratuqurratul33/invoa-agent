@@ -77,7 +77,7 @@ fn valid_lines(lines: &[Line]) -> bool {
     })
 }
 
-pub(super) fn safe(s: &str) -> bool {
+pub(crate) fn safe(s: &str) -> bool {
     !s.chars().any(char::is_control) && !invoa_agent_security::guard::has_unsafe_chars(s)
 }
 pub(super) fn normalize(v: &mut Value) -> bool {

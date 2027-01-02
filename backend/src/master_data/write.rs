@@ -2,6 +2,7 @@ use super::{
     input::{self, Change, Line},
     inventory, sql, success, ResolvedProfile,
 };
+use crate::invoices;
 use crate::{
     errors::{self, Failure},
     state::AppState,
@@ -50,7 +51,7 @@ pub(super) async fn handle(
     }
     let resource = path.as_str().strip_prefix("/api/v1/").ok_or_else(invalid)?;
     let create = method == Method::POST;
-    let target = if resource == inventory::APPROVAL {
+    let target = if resource == inventory::APPROVAL || resource.starts_with("invoices/{id}/") {
         params
             .as_ref()
             .map(|v| v.0.as_str())
@@ -80,16 +81,21 @@ pub(super) async fn handle(
     }
     enum Mutation {
         Inventory(inventory::Command),
+        Invoice(Box<invoices::Command>),
         Catalog(Change),
     }
-    let inventory_error = |e| match e {
+    let write_error = |e| match e {
         inventory::Error::Sql(err) => errors::database(id, err),
         inventory::Error::Rejected(status, code, message) => {
             errors::failure(id, status, code, message)
         }
     };
-    let mutation = if matches!(resource, inventory::APPROVAL | "purchases") {
-        Mutation::Inventory(inventory::parse(resource, &body).map_err(inventory_error)?)
+    let mutation = if resource.starts_with("invoices") {
+        Mutation::Invoice(Box::new(
+            invoices::parse(resource, &body).map_err(write_error)?,
+        ))
+    } else if matches!(resource, inventory::APPROVAL | "purchases") {
+        Mutation::Inventory(inventory::parse(resource, &body).map_err(write_error)?)
     } else {
         Mutation::Catalog(input::parse(resource, create, body.clone()).ok_or_else(invalid)?)
     };
@@ -132,10 +138,15 @@ pub(super) async fn handle(
         return Ok(success(id, saved));
     }
     let result = match mutation {
-        Mutation::Inventory(command) => {
-            let outcome = inventory::execute(&mut tx, &scope, target, command)
-                .await
-                .map_err(inventory_error)?;
+        other @ (Mutation::Invoice(_) | Mutation::Inventory(_)) => {
+            let outcome = match other {
+                Mutation::Invoice(cmd) => {
+                    invoices::execute(&mut tx, p, target, resource, *cmd).await
+                }
+                Mutation::Inventory(cmd) => inventory::execute(&mut tx, &scope, target, cmd).await,
+                Mutation::Catalog(_) => unreachable!(),
+            }
+            .map_err(write_error)?;
             sqlx::query(sql::AUDIT)
                 .bind(p)
                 .bind(scope.user_id())

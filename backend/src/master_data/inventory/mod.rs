@@ -10,16 +10,7 @@ use sqlx::{PgConnection, Row};
 
 pub(super) const APPROVAL: &str = "menus/{id}/hpp-approval";
 
-#[derive(Debug)]
-pub(crate) enum Error {
-    Sql(sqlx::Error),
-    Rejected(StatusCode, &'static str, &'static str),
-}
-impl From<sqlx::Error> for Error {
-    fn from(e: sqlx::Error) -> Self {
-        Self::Sql(e)
-    }
-}
+pub(crate) use crate::transaction::{Error, Outcome};
 fn invalid() -> Error {
     Error::Rejected(
         StatusCode::BAD_REQUEST,
@@ -33,13 +24,6 @@ fn stale() -> Error {
         "STALE_DATA",
         "Harga sudah berubah. Muat ulang sebelum menyetujui.",
     )
-}
-
-pub(crate) struct Outcome {
-    pub kind: &'static str,
-    pub entity: String,
-    pub before: Option<Value>,
-    pub data: Value,
 }
 
 #[derive(Deserialize)]

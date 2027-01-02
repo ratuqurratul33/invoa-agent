@@ -292,6 +292,7 @@ async fn authenticated_writes_and_replay() -> Result<(), sqlx::Error> {
         1
     );
     inventory_flow(&pool, &a, &b, mid.as_str().unwrap(), &ingredient).await?;
+    invoice_flow(&pool, &a, &b, mid.as_str().unwrap()).await?;
     a.call("PATCH", "menus", "m", json!({"id":mid,"active":false}), 200)
         .await;
     let catalog = a.call("GET", "menus", "", Value::Null, 200).await;
@@ -468,3 +469,7 @@ async fn inventory_flow(
     );
     Ok(())
 }
+
+#[path = "../invoices/integration.rs"]
+mod invoice_tests;
+use invoice_tests::invoice_flow;

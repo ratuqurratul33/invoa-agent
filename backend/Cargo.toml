@@ -16,6 +16,8 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 uuid = { version = "1", features = ["v4"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+pdf-writer = "0.14"
+time = { version = "0.3", features = ["parsing", "formatting"] }
 
 [dev-dependencies]
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
