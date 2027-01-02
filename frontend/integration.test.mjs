@@ -689,3 +689,21 @@ test("receipt confirmation posts only the reviewed version and a stable key",asy
   const next=await reviseReceipt(api,d,{total_price_rp:175000});
   await finishReceipt(api,next,"confirm");
 });
+
+test("Agent retries keep the original key, a fresh action gets a new key", async () => {
+  for (const operation of ["create", "revise"]) {
+    const keys = [];
+    const api = agent(client((_url, init) => {
+      keys.push(init.headers.get("Idempotency-Key"));
+      if (keys.length === 1) throw Error("network");
+      return ok(operation === "create" ? {kind:"clarify",question:"Kas mana?",candidates:[]} : {id:"d",version:2});
+    }));
+    const send = operation === "create" ? () => api.createDraft("beli gula") : () => api.reviseDraft("d",1,{quantity:2});
+    await assert.rejects(send());
+    await send();
+    await send();
+    assert.ok(keys[0]);
+    assert.equal(keys[0], keys[1]);
+    assert.notEqual(keys[1], keys[2]);
+  }
+});
