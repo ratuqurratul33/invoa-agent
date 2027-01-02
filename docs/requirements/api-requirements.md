@@ -275,6 +275,11 @@ POST /api/agent/drafts/{id}/approve
 | OCR | POST | `/api/v1/ocr/receipts` | S32–S38, upload dan draft bon |
 | CSV | POST | `/api/v1/imports/csv/preview` | S51–S55, preview CSV |
 | CSV | POST | `/api/v1/imports/csv/confirm` | Konfirmasi CSV |
+| CSV | PATCH | `/api/v1/imports/csv/preview` | Revisi pemetaan, baris atau mode |
+| CSV | POST | `/api/v1/imports/csv/cancel` | Batalkan batch |
+| OCR | PATCH | `/api/v1/ocr/receipts` | Koreksi draft bon |
+| OCR | POST | `/api/v1/ocr/receipts/{id}/confirm` | Setujui pembelian |
+| OCR | POST | `/api/v1/ocr/receipts/{id}/cancel` | Batalkan draft |
 | Audit | GET | `/api/v1/audit-logs` | Audit pemilik, filter tanggal dan aksi, pagination |
 | VOA | POST | `/api/agent/drafts` | S56–S62 |
 
@@ -400,3 +405,58 @@ Contoh `GET /api/v1/audit-logs?page=1&limit=20&start_date=2027-01-01&end_date=20
 
 - Hanya baca untuk pemilik profil. Filter action sama persis dan tanggal WIB inklusif. page minimal 1. limit default 20, rentang 1–100. Urut terbaru lalu ID untuk hasil stabil.
 - data memuat items, page, limit, total_items, total_pages. Setiap baris hanya berisi id, actor, source, action, detail dan created_at. Detail merangkum jenis entitas dan hasil. Jangan tampilkan payload sebelum/sesudah, alasan internal, token, kredensial atau trace_id.
+
+## Impor CSV dan OCR v1
+
+Seluruh operasi di [matrix](endpoint-matrix.md) memakai JWT Clerk, profil pemilik dari server, dan Idempotency-Key unik per aksi (1–128 karakter ASCII terlihat tanpa spasi). Ulangi key hanya untuk permintaan identik. Respons mengikuti envelope API. Gunakan UUID yang dikembalikan server. Koreksi, batal dan konfirmasi memerlukan expected_version. Unggah dan koreksi tidak mengubah transaksi usaha. Pengguna harus meninjau versi terbaru sebelum konfirmasi.
+
+### CSV
+
+1. POST /api/v1/imports/csv/preview dalam multipart/form-data berisi file dan dataset. CSV UTF-8 hingga 1 MiB, 100 baris data dan 24 kolom. Dataset v1 adalah customer, material, recipe, invoice dan expense. Impor supplier terpisah, saldo awal, arsip laporan dan pembelian bahan historis khusus masih masuk backlog produk.
+2. Untuk expense, kirim cash_account_id jika tersedia beberapa akun. Gunakan rekening ini untuk baris tanpa Kas. Default expense_mode adalah historical. Pilih current_transaction secara eksplisit untuk mencatat transaksi baru. Baris dengan nama akun mengikuti akun yang berhasil dipetakan.
+3. Periksa data.batch_id, version, profile_id, dataset, headers, mapping, mapping_source, rows, summary dan impact. Tampilkan valid, duplicate dan error terpisah. Mode historical tidak mengurangi saldo. Untuk transaksi baru tampilkan nominal sebelum dan sesudah per akun.
+4. PATCH /api/v1/imports/csv/preview mengembalikan preview versi baru. Indeks kolom dimulai dari 0 dan nomor baris data dari 1. Nilai mapping null melepas kolom. Berikut contoh struktur revisi.
+
+~~~json
+{
+  "batch_id": "be9521f3-c567-47aa-a96d-9ddcf08ab5b5",
+  "expected_version": 1,
+  "patch": {
+    "mapping": {"Biaya": 0, "Total": 2},
+    "row_edits": {"1": {"Biaya": "Listrik"}},
+    "expense_mode": "current_transaction"
+  }
+}
+~~~
+
+5. POST /api/v1/imports/csv/confirm atau /api/v1/imports/csv/cancel hanya membawa batch_id dan expected_version. Konfirmasi hanya memproses baris valid dan mensyaratkan minimal satu baris valid. Kegagalan database membatalkan seluruh transaksi. Hasil sukses mencantumkan imported_count, duplicate_count dan error_count. Invoice CSV selalu historis. Impor invoice lunas tidak membuat penerimaan kas atau mutasi stok.
+
+### Bon OCR
+
+1. POST /api/v1/ocr/receipts menerima multipart file JPEG, PNG atau WebP hingga 5 MiB, dan cash_account_id. Server memeriksa tipe file dan dekode gambar sebelum memanggil ekstraktor. Batas implementasi 8192 piksel per sisi, 16 juta piksel dan anggaran dekoder 96 MiB. Draft memuat id, version, status awaiting_approval, data bon, warnings, uncertain_fields, needs_correction dan impact.
+2. PATCH /api/v1/ocr/receipts memakai id pada body. Jumlah dinyatakan dalam perseribu satuan. Contoh berikut berarti 10 kg.
+
+~~~json
+{
+  "id": "1f7d017e-1c9f-451f-8a64-19d571754b9b",
+  "expected_version": 1,
+  "patch": {
+    "supplier_id": "supplier_01",
+    "ingredient_id": "gula",
+    "quantity_scaled": 10000,
+    "unit": "kg",
+    "total_price_rp": 175000,
+    "cash_account_id": "kas",
+    "receipt_date": "2026-12-24",
+    "receipt_number": "TBJ-20261224-01"
+  }
+}
+~~~
+
+3. Tinjau ulang selisih total, stok dan saldo. POST /api/v1/ocr/receipts/{id}/confirm atau /cancel menerima hanya expected_version di body. Konfirmasi membuat pembelian, mengurangi kas, menambah stok dan memperbarui harga beli terakhir. Harga dasar HPP tetap memerlukan persetujuan terpisah.
+
+### Masa berlaku dan kegagalan
+
+- Preview berlaku 24 jam sejak dibuat. Koreksi tidak memperpanjang batas. Versi usang, dibatalkan atau sudah lewat batas menghasilkan 409 STALE_DATA. Akses ID milik profil lain menghasilkan 404. Gunakan preview baru jika versi tidak bisa dipulihkan.
+- 409 DUPLICATE_REQUEST menandakan key konflik, bon duplikat atau file sudah diimpor. 409 INSUFFICIENT_CASH menandakan saldo tidak cukup. 400 NEEDS_CORRECTION memerlukan pemeriksaan input atau akun. Ukuran file berlebih menghasilkan 413.
+- Tanpa penyedia OCR, respons untuk gambar valid adalah 503 OCR_UNAVAILABLE. Tetap sediakan pembelian manual. Tidak ada foto sintetis sebagai pengganti hasil produksi.

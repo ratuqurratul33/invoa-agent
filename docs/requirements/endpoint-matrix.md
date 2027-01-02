@@ -42,6 +42,11 @@ Acuan payload dan perilaku ada di [API requirements](api-requirements.md). Dafta
 | OCR | POST | `/api/v1/ocr/receipts` | S32–S38, upload dan draft bon |
 | CSV | POST | `/api/v1/imports/csv/preview` | S51–S55, preview CSV |
 | CSV | POST | `/api/v1/imports/csv/confirm` | Konfirmasi CSV |
+| CSV | PATCH | `/api/v1/imports/csv/preview` | Revisi pemetaan, baris atau mode |
+| CSV | POST | `/api/v1/imports/csv/cancel` | Batalkan batch |
+| OCR | PATCH | `/api/v1/ocr/receipts` | Koreksi draft bon |
+| OCR | POST | `/api/v1/ocr/receipts/{id}/confirm` | Setujui pembelian |
+| OCR | POST | `/api/v1/ocr/receipts/{id}/cancel` | Batalkan draft |
 | Audit | GET | `/api/v1/audit-logs` | Audit pemilik, filter tanggal dan aksi, pagination |
 | VOA | POST | `/api/agent/drafts` | S56–S62 |
 | VOA | POST | `/api/agent/drafts/{id}/revise` | Revisi draft |

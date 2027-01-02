@@ -55,3 +55,14 @@ Gunakan transaksi dan replay bersama. Serialisasi penomoran per profil, kunci in
 4. `feat/backend-agent-integration` menyambungkan alur persetujuan Agent sebelum uji gabungan.
 
 Raka memeriksa rekonsiliasi saldo awal, mutasi, penerimaan historis dan periode WIB. Kia memeriksa isolasi profil termasuk unduhan, replay, dan perlindungan CSV. Salma memeriksa kesamaan angka tampilan dan ekspor. Lihat [kontrak dashboard dan laporan](api-requirements.md#dashboard-dan-laporan-arus-kas-v1).
+
+## Integrasi impor dan bon
+
+Kode HTTP berada di [backend/src/imports](../../backend/src/imports/mod.rs). Parser, perhitungan berskala, pemeriksaan duplikat dan penyimpanan berasal dari [modul OCR/CSV](../../modules/ocr-csv/README.md).
+
+- Worker blocking dibatasi tiga per proses. Tiap permintaan membuka koneksi PostgreSQL melalui DATABASE_URL. Di luar loopback server mewajibkan TLS menggunakan trust store sistem. Anggarkan koneksi ini di luar pool SQLx. Batas multipart khusus unggahan menyisakan 16 KiB untuk metadata. JSON mengikuti batas umum 256 KiB.
+- Dalam satu transaksi, cek ulang pemilik dan sub Clerk, kunci profil, klaim key, baca preview sesuai profil dan versi, lalu jalankan sink Raka dalam savepoint. Saat konfirmasi server mengganti baris sementara dengan hasil akhir pada ID sama. Jika ada kegagalan, rollback juga mengembalikan preview. Retry konfirmasi sukses mengembalikan hasil tersimpan.
+- Tanpa migration baru, preview CSV memakai envelope owner, cash dan value di import_batches.column_mapping_json, dengan fingerprint sementara berawalan preview:. Ketika disetujui, mapping, fingerprint asli dan import_rows mengikuti adapter Raka. OCR memakai ocr_drafts.corrected_payload_json. Data sementara mencakup isi sel dan ekstraksi sampai dibatalkan atau dibersihkan. Berkas biner tidak disimpan. Respons API tidak membawa raw_rows, row_overrides atau raw_extraction.
+- Server menolak preview melewati 24 jam. Saat startup dan setiap jam proses pembersihan mengosongkan payload sementara kedaluwarsa. Audit dan hasil final tetap dipertahankan. Nomor bon OCR memakai purchases.notes untuk kompatibilitas hingga Raka menyiapkan kolom khusus. Pembelian manual tidak berubah.
+- Adapter ReceiptExtractor dan ColumnMappingSuggester belum terhubung ke layanan eksternal. Pemetaan lokal berjalan dahulu. Saat mapper dipasang hanya header kanonik atau column_N tanpa contoh baris boleh keluar. Usulan diterima bila menambah cakupan tanpa mengurangi jumlah baris valid. Tinjau timeout provider sebelum menghubungkan jaringan karena pemrosesan memakai kunci profil.
+- Raka meninjau staging, replay, label sumber mutasi, bon dan migrasi lanjutan. Kia meninjau akses lintas profil, proteksi unggahan dan kontrak suggest_csv_mapping. Salma meninjau koreksi, preview dampak, pembatalan dan jalur manual.

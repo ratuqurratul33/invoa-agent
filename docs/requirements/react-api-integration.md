@@ -63,3 +63,9 @@ Kirim issueNow=false ke POST /invoices/drafts, langsung lunas ke POST /invoices/
 - Simpan pengaturan usaha dan pajak melalui satu PATCH settings. Di mode API, kolom pemilik, kota, NPWP dan rekening yang belum memiliki kontrak tulis dinonaktifkan. Mode demo tetap terpisah.
 - Audit dimuat saat membuka pengaturan. Pencarian teks, filter sumber dan unduhan CSV mengikuti halaman aktif. Filter action dan rentang tanggal tersedia pada API. Sumber system ditampilkan sebagai SYSTEM.
 - Raka memeriksa relasi campaign_items, harga satuan, periode WIB dan nilai pajak tersimpan. Kia memeriksa akses pemilik, informasi yang dikembalikan audit, replay dan konflik bersamaan. Salma memeriksa status campaign pada HPP dan invoice serta pemuatan ulang pengaturan.
+
+## Review impor di React
+
+Gunakan [kontrak impor](api-requirements.md#impor-csv-dan-ocr-v1). Pada mode API, perubahan kolom, sel atau pilihan dampak saldo menonaktifkan tombol konfirmasi sampai server menghitung ulang preview. Tampilkan jumlah baris yang dilewati. Batalkan preview sebelum mengganti berkas.
+
+Bon dikoreksi melalui draft OCR berversi. Pengguna harus mengonfirmasi versi yang ditinjau. Jangan mengirim hasil OCR melalui endpoint pembelian manual. Jika pembaca tidak tersedia, pengguna tetap dapat memasukkan pembelian secara terpisah. Menutup dialog tanpa pembatalan yang berhasil meninggalkan preview sampai kedaluwarsa.
